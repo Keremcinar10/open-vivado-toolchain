@@ -1,0 +1,321 @@
+# Architecture & design reference
+
+Detailed design for open-vivado-toolchain. Not auto-loaded: read only the section you need
+(`grep -n "^## " docs/architecture.md`, then Read with offset/limit). Keep in sync with code.
+
+## 1. Mission
+
+A **zero-setup**, Vivado-free Verilog/SystemVerilog build system built on CMake, with VS Code
+integration. It targets the university digital-design workflow on the **Digilent Basys 3**
+(Artix-7 `xc7a35tcpg236-1`) and runs natively on **Windows, Linux and macOS (Apple Silicon)**.
+
+A student should only need **CMake ≥ 3.25** (and VS Code if they want the IDE). Everything else
+(Yosys, Icarus Verilog, Verilator, nextpnr-xilinx, prjxray, openFPGALoader, Ninja) is detected
+on the system or downloaded as portable binaries into `.toolchain/`.
+
+What we replace from Vivado:
+
+| Vivado feature            | Our equivalent                                                      |
+|---------------------------|---------------------------------------------------------------------|
+| Behavioral simulation     | Icarus Verilog (default) / Verilator (opt-in) → `.fst` waveform      |
+| Waveform window           | Surfer or VaporView VS Code extension                                |
+| Synthesis                 | Yosys `synth_xilinx`                                                 |
+| RTL schematic             | Yosys `show` → `.dot` (Graphviz preview ext.), optional netlistsvg  |
+| Utilization report        | Yosys `stat -tech xilinx` + nextpnr `--report` JSON → `cmake -P` table |
+| Implementation            | nextpnr-xilinx (openXC7, himbaechel engine)                          |
+| Generate bitstream        | `fasm2frames` + `xc7frames2bit` (prjxray)                            |
+| Hardware manager          | openFPGALoader `-b basys3`                                           |
+## 2. Architecture (layers)
+
+```
+ ┌─────────────────────────────────────────────────────────────────────┐
+ │  VS Code  (.vscode/: tasks, settings, extensions, launch of viewers)│
+ ├─────────────────────────────────────────────────────────────────────┤
+ │  User project CMakeLists.txt                                        │
+ │    add_verilog_library / add_verilog_simulation / add_fpga_bitstream│
+ ├─────────────────────────────────────────────────────────────────────┤
+ │  cmake/FPGATargets.cmake      – public API, target generation        │
+ │  cmake/boards/<board>.cmake   – part, pinout defaults, prog. cable   │
+ │  cmake/scripts/*.cmake        – cmake -P helpers (report, wave, …)   │
+ ├─────────────────────────────────────────────────────────────────────┤
+ │  cmake/toolchain-fpga.cmake   – detect tools, set FPGA_* variables   │
+ │  cmake/FPGAToolchainProvision.cmake – download/verify/extract bundles│
+ │  cmake/FPGAToolchainVersions.cmake  – pinned versions + SHA256       │
+ ├─────────────────────────────────────────────────────────────────────┤
+ │  .toolchain/  oss-cad-suite/  openxc7/  ninja/  downloads/           │
+ └─────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.1 Toolchain bundles (verified 2026-11-30)
+
+Provisioning works on **bundles**, not single tools:
+
+| Bundle          | Provides                                                                  | Source |
+|-----------------|---------------------------------------------------------------------------|--------|
+| `oss-cad-suite` | yosys, iverilog/vvp, verilator, openFPGALoader, gtkwave, surfer, python3  | `github.com/YosysHQ/oss-cad-suite-build` releases |
+| `openxc7`       | nextpnr-xilinx, fasm2frames, xc7frames2bit, bitread, xc7patch, chipdb, prjxray-db | `github.com/openXC7/distribution` releases |
+| `ninja`         | ninja (CMake generator; needed because hosts may have no make/VS)        | `github.com/ninja-build/ninja` releases |
+
+Important facts:
+- **OSS CAD Suite does NOT contain nextpnr-xilinx or prjxray.** The Artix-7 back end comes only
+  from openXC7.
+- openXC7 release **`2026-11-27`** is validated against OSS CAD Suite **`2026-11-22`**
+  (`BUILD-INFO.json` → `yosys-release-tag`). Always bump the two together.
+- All assets are `.tgz` (also on Windows) → `file(ARCHIVE_EXTRACT)` handles them.
+- Asset names:
+  - `oss-cad-suite-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64}-YYYYMMDD.tgz`
+    (~510–750 MB each; **no upstream checksums** → we pin our own SHA256).
+  - `openxc7-toolchain-{linux-x86-64,darwin-arm64,windows-amd64}-YYYYMMDD.tgz` (~150–170 MB,
+    upstream `SHA256SUMS` file exists).
+- openXC7 package layout: `bin/` → PATH; chipdb in `share/nextpnr/himbaechel/xilinx/`
+  (found from `--device` alone, no `--chipdb`); prjxray DB in
+  `share/nextpnr/external/prjxray-db/<family>/` (Basys 3 → `artix7/xc7a35tcpg236-1/part.yaml`).
+- `XILINX-PARTS-INVENTORY.json` lists `xc7a35tcpg236-1` as `"generated": true` (chipdb shipped;
+  the 35T uses the 50T die).
+- On Windows, `fasm2frames` needs Python → OSS CAD Suite `bin/` (and `lib/`) must be on PATH.
+
+### 2.2 Platform support matrix
+
+| Host               | Sim | Synth/Schematic/Report | P&R + bitstream | Flash |
+|--------------------|-----|------------------------|-----------------|-------|
+| Windows x64        | ✅  | ✅                     | ✅ (openXC7 windows-amd64) | ✅ (needs WinUSB driver, §8) |
+| Linux x64          | ✅  | ✅                     | ✅              | ✅ (udev rule) |
+| macOS arm64        | ✅  | ✅                     | ✅              | ✅ |
+| macOS x64 (Intel)  | ✅  | ✅                     | ❌ no openXC7 package → clear configure warning, targets disabled | ✅ |
+| Linux arm64        | ✅  | ✅                     | ❌ same as above | ✅ |
+
+Unsupported back ends must degrade gracefully: configure succeeds, sim/synth targets exist,
+bitstream targets print a clear message instead of failing obscurely.
+
+### 2.3 Tool resolution order
+
+`cmake/toolchain-fpga.cmake` resolves each tool in this order:
+
+1. Explicit cache variable `FPGA_<TOOL>_EXECUTABLE` (e.g. `-DFPGA_YOSYS_EXECUTABLE=...`).
+2. Managed install in `FPGA_TOOLCHAIN_DIR` (default `<repo>/.toolchain`) if already present.
+3. System `PATH` (`find_program`), unless `FPGA_TOOLCHAIN_MODE=MANAGED`.
+4. If still missing and `FPGA_AUTO_DOWNLOAD=ON` (default), provision the bundle that provides it.
+
+Bundles are fetched **lazily**: the openXC7 bundle is only downloaded when an
+`add_fpga_bitstream()` call actually needs it. `FPGA_TOOLCHAIN_MODE` ∈ `AUTO` (default) |
+`SYSTEM` (never download) | `MANAGED` (ignore system tools; reproducible, used by CI).
+A version check warns when a system Yosys is used together with the managed openXC7 bundle.
+
+`toolchain-fpga.cmake` must work both as `-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-fpga.cmake`
+and when simply `include()`d by `FPGATargets.cmake` (include guard, idempotent, no try_compile;
+projects use `project(<name> LANGUAGES NONE)`).
+
+### 2.4 Bootstrap
+
+`cmake -P cmake/scripts/bootstrap.cmake` is the **single** provisioning implementation
+(downloads Ninja + OSS CAD Suite + openXC7, verifies SHA256, extracts, writes
+`.toolchain/toolchain-manifest.cmake`). `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` are
+thin wrappers that only check for CMake and call it. Ninja must exist *before* the first
+configure, which is why bootstrap exists at all; everything else can also be provisioned during
+configure. Downloads go to `.toolchain/downloads/` (an archive with a matching SHA256 is reused, otherwise re-downloaded with 3 retries; CMake cannot resume partial downloads; safe to delete), extraction to a temp
+dir and then an atomic rename, so an interrupted download never leaves a half-installed bundle.
+
+Managed layout:
+```
+.toolchain/
+  downloads/                 archives (+ .sha256), safe to delete
+  oss-cad-suite/             extracted bundle
+  openxc7/                   extracted bundle
+  ninja/                     ninja[.exe]
+  toolchain-manifest.cmake   installed versions + paths (read by toolchain-fpga.cmake)
+```
+
+## 3. Build flow (per design)
+
+Default flow commands (exact flags to be verified against `--help` of the pinned versions in
+Phase 1 Step 2; keep this section in sync with the code):
+
+```
+# Simulation (Icarus, default)
+iverilog -g2012 -Wall -o <b>/sim/<tb>.vvp -s fpga_sim_wrapper -I... -D... <srcs> <tb> <wrapper>
+vvp -n <b>/sim/<tb>.vvp -fst          # writes <b>/sim/<tb>.fst
+
+# Simulation (Verilator, opt-in, needs host C++ compiler + make → not zero-setup on Windows)
+verilator --binary --timing --trace-fst -Wall --top-module fpga_sim_wrapper ...
+
+# Synthesis
+yosys -p "read_verilog -sv ...; synth_xilinx -flatten -abc9 -arch xc7 -top <top>;
+          stat -tech xilinx; write_json <b>/<top>.json"
+# Schematic (pre-techmap, readable): proc; opt; show -format dot -prefix <b>/schematic/<top>
+
+# Place & route (openXC7 himbaechel engine)
+nextpnr-xilinx --device xc7a35tcpg236-1 --json <top>.json -o xdc=<c>.xdc -o fasm=<top>.fasm \
+               --report <top>.report.json [--freq <MHz>]
+
+# Bitstream
+fasm2frames --part xc7a35tcpg236-1 --db-root <prjxray-db>/artix7 <top>.fasm > <top>.frames
+xc7frames2bit --part_file <prjxray-db>/artix7/xc7a35tcpg236-1/part.yaml \
+              --part_name xc7a35tcpg236-1 --frm_file <top>.frames --output_file <top>.bit
+
+# Program
+openFPGALoader -b basys3 <top>.bit          # SRAM (volatile)
+openFPGALoader -b basys3 -f <top>.bit       # SPI flash (persistent)
+```
+
+All tool invocations run through `cmake -E env --modify PATH=path_list_prepend:...` so the
+managed bundle's `bin/` (and on Windows `lib/`) is on PATH without touching the user's shell.
+This is why the minimum CMake version is **3.25**.
+
+### 3.1 Simulation conventions
+
+- The framework **generates a wrapper top** `fpga_sim_wrapper` that instantiates the testbench
+  and does `$dumpfile`/`$dumpvars`. Testbenches therefore **should not** call `$dumpfile`
+  themselves. Same mechanism works for Icarus and Verilator.
+- Testbenches are **self-checking**: print `TEST PASSED` and `$finish` on success; on failure
+  call `$fatal(1, "...")` (or `$error` + `$finish`). CTest uses the exit code **and**
+  `PASS_REGULAR_EXPRESSION "TEST PASSED"` / `FAIL_REGULAR_EXPRESSION "FATAL|ERROR|FAILED"`
+  because exit-code behavior of `$fatal` differs across simulator versions.
+- Waveform format: **FST** by default (`FPGA_WAVE_FORMAT=FST|VCD`).
+
+## 4. Public CMake API (`cmake/FPGATargets.cmake`)
+
+```cmake
+add_verilog_library(<name>
+    SOURCES <files...>
+    [INCLUDE_DIRS <dirs...>] [DEFINES <NAME[=VAL]>...] [LINK <other_libs...>])
+
+add_verilog_simulation(<name>
+    TOP_MODULE <tb_module>            # testbench top
+    TESTBENCH <tb files...>
+    [SOURCES <rtl files...>] [LINK <libs...>]
+    [SIMULATOR ICARUS|VERILATOR]      # default: ${FPGA_DEFAULT_SIMULATOR} (ICARUS)
+    [DEFINES ...] [INCLUDE_DIRS ...] [TIMEOUT <s>] [NO_TEST])
+
+add_fpga_bitstream(<name>
+    BOARD basys3                      # loads cmake/boards/basys3.cmake (part, cable, clock)
+    TOP_MODULE <top>
+    SOURCES <rtl...> [LINK <libs...>]
+    CONSTRAINTS <xdc...>
+    [PART <override>] [FREQ_MHZ <n>] [YOSYS_ARGS ...] [NEXTPNR_ARGS ...])
+```
+
+Libraries are `INTERFACE` targets carrying properties `FPGA_SOURCES`, `FPGA_INCLUDE_DIRS`,
+`FPGA_DEFINES`, `FPGA_LINK`; consumers flatten them transitively (dedupe, keep order).
+
+Generated targets (per `<name>`) and aggregate targets:
+
+| Per design             | What it does                                             | Aggregate |
+|------------------------|----------------------------------------------------------|-----------|
+| `<name>_sim`           | compile + run simulation → `<b>/<name>/<name>.fst`        | `sim`       |
+| `<name>_wave`          | `<name>_sim`, then open waveform in VS Code (`code -r`)   | `wave`      |
+| `<name>_synth`         | Yosys → netlist JSON + `stat` utilization                 | `synth`     |
+| `<name>_schematic`     | RTL `.dot` (+ `.svg` if netlistsvg/graphviz available)    | `schematic` |
+| `<name>_pnr`           | nextpnr-xilinx → `.fasm` + `report.json`                  | `pnr`       |
+| `<name>_bitstream`     | `.bit`                                                    | `bitstream` |
+| `<name>_report`        | pretty utilization/timing table via `cmake -P`            | `report`    |
+| `<name>_flash`         | program SRAM via openFPGALoader                           | `flash`     |
+| `<name>_flash_persist` | write SPI flash                                           | –           |
+
+Simulations are also registered as CTest tests (label `sim`); synth/bitstream builds get CTest
+tests with labels `synth` / `bitstream`. Aggregate `flash` programs `FPGA_DEFAULT_FLASH_TARGET`
+(default: the first `add_fpga_bitstream` declared). Every output stays inside the build tree.
+
+Naming conventions in CMake code: public functions `add_verilog_*` / `add_fpga_*`; internal
+functions/macros `_fpga_*`; cache/global variables `FPGA_*`; target properties `FPGA_*`.
+Use `cmake_parse_arguments(PARSE_ARGV ...)`, `message(FATAL_ERROR)` with actionable text, and
+never leak variables into the caller's scope.
+
+## 5. VS Code integration (`.vscode/`)
+
+- `extensions.json`: recommends Surfer (`surfer-project.surfer`), VaporView
+  (`lramseyer.vaporview`), CMake Tools (`ms-vscode.cmake-tools`), a Verilog/SV language
+  extension (e.g. `mshr-h.veriloghdl`), Graphviz preview (`tintinweb.graphviz-interactive-preview`).
+  **Verify extension IDs and custom-editor viewType names** before wiring
+  `workbench.editorAssociations` (`*.fst`, `*.vcd` → waveform viewer).
+- `tasks.json`: Bootstrap, Configure, Simulate, Simulate + Show Waveform, Synthesize,
+  Schematic, Bitstream, Report, Flash — all call `cmake --build --preset ... --target ...`;
+  problem matchers for Icarus/Verilator/Yosys/nextpnr error formats.
+- `settings.json`: CMake Tools uses the presets and `${workspaceFolder}/.toolchain/ninja`, the
+  Verilog linter points at the managed iverilog/verilator, file associations for `.sv/.svh/.xdc`.
+- `CMakePresets.json` (repo root): `default` (Ninja, `build/`), `ci` (`FPGA_TOOLCHAIN_MODE=MANAGED`).
+
+## 6. Repository layout
+
+```
+CLAUDE.md                     slim, auto-loaded rules + pointers
+docs/architecture.md          this file (detailed design, read on demand)
+.claude/                      settings.json (hook, no attribution), hooks/, agents/fpga-reviewer.md
+README.md                     user-facing quick start
+CMakeLists.txt                top-level: includes cmake/, adds examples/ and tests/
+CMakePresets.json
+cmake/
+  toolchain-fpga.cmake        tool detection (usable as CMAKE_TOOLCHAIN_FILE)
+  FPGAToolchainVersions.cmake pinned versions/URLs/SHA256 (single source of truth)
+  FPGAToolchainProvision.cmake download/verify/extract helpers (shared with bootstrap)
+  FPGATargets.cmake           public API
+  boards/basys3.cmake         board definition
+  scripts/                    cmake -P helpers: bootstrap, doctor, report, open_wave, ...
+  templates/                  sim wrapper, yosys/nextpnr script templates (configure_file)
+scripts/
+  bootstrap.sh / bootstrap.ps1  thin wrappers around cmake/scripts/bootstrap.cmake
+examples/basys3_counter/
+  CMakeLists.txt
+  rtl/  tb/  constraints/basys3.xdc
+tests/                        CTest: quick (no toolchain) unit tests, smoke e2e, fixtures/
+.vscode/                      tasks.json, settings.json, extensions.json
+.github/workflows/ci.yml      matrix: ubuntu-24.04, macos-14 (arm64), windows-latest
+```
+
+## 7. HDL & constraint conventions
+
+- Files: `.sv` for SystemVerilog, `.v` for plain Verilog, one module per file, file name =
+  module name. Testbenches `tb_<module>.sv` in `tb/`.
+- Start every file with `` `default_nettype none `` and end with `` `default_nettype wire ``.
+- Subset that works in Icarus `-g2012`, Yosys `read_verilog -sv` **and** Verilator:
+  `logic`, `always_ff`, `always_comb`, `localparam`, `typedef enum logic [..]`, parameters,
+  `$clog2`. **Avoid**: interfaces, classes, packages with complex content, `unique case` in
+  RTL meant for Icarus, assertions/SVA in synthesizable files, `string` in RTL.
+  (Optional future: yosys-slang plugin for fuller SV.)
+- Synchronous active-high reset, single 100 MHz clock domain `clk` on Basys 3 (pin W5) unless a
+  design needs more. Simulation-friendly parameters (e.g. `CLK_DIV`) so testbenches can run fast.
+- XDC: only the subset nextpnr-xilinx understands — `set_property PACKAGE_PIN`,
+  `set_property IOSTANDARD`, simple `get_ports` with `{name[i]}` indices; `create_clock` may be
+  ignored (clock target passed via `--freq`). Don't rely on Vivado-only commands.
+
+## 8. Platform notes
+
+- **Windows:** use paths without spaces for `.toolchain/` (OSS CAD Suite recommendation).
+  Native Windows binaries are used; WSL is **not** required. openFPGALoader needs the Basys 3
+  FTDI (0403:6010, interface 0) bound to **WinUSB via Zadig** — this conflicts with Digilent
+  Adept/Vivado drivers; document how to revert. Watch out for MAX_PATH during extraction.
+- **macOS:** files downloaded by CMake/libcurl get no quarantine xattr, so Gatekeeper is not an
+  issue; if a user downloads manually, `xattr -dr com.apple.quarantine .toolchain`.
+- **Linux:** udev rule for FTDI 0403:6010 so flashing works without root.
+- Disk: OSS CAD Suite ≈ 0.6–0.75 GB download, several GB extracted. `FPGA_TOOLCHAIN_DIR` can
+  point to a shared location (e.g. `~/.cache/open-vivado-toolchain`) to reuse across projects.
+
+## 9. Testing & CI
+
+- `ctest --preset default -L sim` must pass on every platform; `-L bitstream` on the platforms
+  in §2.2 that support it. Bitstream test = build succeeds and the `.bit` file is non-empty with
+  a valid Xilinx sync word (`0xAA995566`) — checked by a `cmake -P` script.
+- CI caches `.toolchain/` keyed on the hash of `cmake/FPGAToolchainVersions.cmake`, runs
+  bootstrap → configure → `sim` → ctest → `bitstream` → uploads `.bit` + reports as artifacts.
+- `flash` is never run in CI (no hardware); document manual verification.
+- Label `quick`: script-mode unit tests that need NO toolchain download (platform detection,
+  report parsing and bitstream check against fixtures in `tests/fixtures/`). Each sub-step adds
+  some. The `fpga-reviewer` subagent (`.claude/agents/`) runs them plus a diff review.
+- A PostToolUse hook (`.claude/hooks/check-edit.sh`) syntax-checks every edited
+  `.cmake`/`CMakeLists.txt`/`.json`/`.sv` file (parse only, never executes; CMake line numbers are
+  +1 because of the injected `return()`).
+
+## 10. Open questions / risks (resolve during Phase 1 Step 2–4)
+
+1. nextpnr-xilinx CLI: the package inventory says himbaechel style (`--device <part> -o xdc= -o fasm=
+   --report`), openXC7 demo Makefiles use legacy `--chipdb --xdc --fasm` + `fpga-as`. Decision:
+   probe `nextpnr-xilinx --help` at configure (`FPGA_NEXTPNR_CLI_STYLE` HIMBAECHEL|LEGACY); use
+   `fpga-as` if present, else `fasm2frames` + `xc7frames2bit`.
+2. Windows OSS CAD Suite: location of `python3` and whether `fasm2frames` works with only
+   `bin/` + `lib/` on PATH; whether extraction hits MAX_PATH.
+3. `$fatal` exit code differs across simulator versions → handled by `cmake/scripts/run_sim.cmake`
+   (exit code AND output regex).
+4. VS Code custom editor viewType IDs for Surfer / VaporView.
+5. Whether OSS CAD Suite ships Graphviz `dot` (for SVG schematics) — otherwise `.dot` +
+   Graphviz preview extension only.
+6. Whether a pinned Ninja is needed on all platforms or OSS CAD Suite already ships one.
+

@@ -1,68 +1,86 @@
-# Prerequisites
-*.d
+# =============================================================================
+# open-vivado-toolchain .gitignore
+# =============================================================================
 
-# Compiled Object files
-*.slo
-*.lo
-*.o
-*.obj
+# --- Managed toolchain (downloaded by bootstrap / configure, never commit) ---
+.toolchain/
+.toolchain-*/
 
-# Precompiled Headers
-*.gch
-*.pch
-
-# Linker files
-*.ilk
-
-# Debugger Files
-*.pdb
-
-# Compiled Dynamic libraries
-*.so
-*.dylib
-*.dll
-*.so.*
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
-*.lai
-*.la
-*.a
-*.lib
-
-# Executables
-*.exe
-*.out
-*.app
-
-# Build directories
+# --- CMake build trees -------------------------------------------------------
 [Bb]uild/
 [Bb]uild-*/
+out/
 cmake-build-*/
-
-# CMake generated files
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
+CTestTestfile.cmake
 install_manifest.txt
 compile_commands.json
-
-# Temporary files
-*.tmp
-*.log
-*.bak
-*.swp
-
-# vcpkg
-vcpkg_installed/
-
-# debug information files
-*.dwo
-
-# test output & cache
+_deps/
 Testing/
+# Per-user presets (CMakePresets.json IS committed)
+CMakeUserPresets.json
+# Generators (only appear on in-source builds, which we forbid anyway)
+Makefile
+build.ninja
+.ninja_deps
+.ninja_log
+
+# --- Simulation outputs ------------------------------------------------------
+*.vcd
+*.fst
+*.fst.hier
+*.ghw
+*.lxt
+*.lxt2
+*.vvp
+obj_dir/
+*.gtkw.bak
+
+# --- Synthesis / P&R / bitstream outputs (normally inside build/) ------------
+*.bit
+*.bin
+*.fasm
+*.frames
+*.edif
+*.blif
+# Yosys/nextpnr JSON only lives in build/; do NOT add a global *.json rule
+# (it would hide .vscode/*.json and CMakePresets.json).
+
+# --- Vivado leftovers (in case students open the same folder in Vivado) -----
+.Xil/
+*.jou
+*.str
+vivado*.backup.*
+vivado_pid*.zip
+webtalk*
+usage_statistics_webtalk.*
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+
+# --- Editors / OS -----------------------------------------------------------
+.vscode/*.log
+.vscode/ipch/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code (settings.json, hooks/, agents/ ARE committed) --------------
+.claude/settings.local.json
+.claude/hooks/.check_tmp/
+
+# --- Misc --------------------------------------------------------------------
+*.log
+*.tmp
+*.bak
 .cache/
+__pycache__/
+*.pyc

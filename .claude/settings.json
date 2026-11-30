@@ -1,0 +1,21 @@
+{
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/check-edit.sh",
+            "timeout": 30,
+            "statusMessage": "Syntax check"
+          }
+        ]
+      }
+    ]
+  }
+}

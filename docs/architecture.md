@@ -329,4 +329,8 @@ Resolved in step 2a by inspecting the installed Windows bundles (2026-11-30):
 Still open:
 1. VS Code custom-editor viewType IDs for Surfer / VaporView (Step 3).
 2. Does `cmake -E env` (libuv spawn) run `.cmd` launchers correctly with arguments? (Step 2d)
-3. Does CMake let the toolchain file provision Ninja before the Ninja generator checks for it? (Step 2b)
+Resolved in 2b: CMake loads CMAKE_TOOLCHAIN_FILE before the Ninja generator looks for its make
+program, so the toolchain file can provision Ninja (verified with .toolchain/ninja deleted).
+Also found: on Windows the suite exes (yosys, vvp, ...) need OSS CAD Suite `lib/` on PATH (DLLs), so
+EVERY tool invocation must go through `fpga_env_command()`; `bin/verilator` is a perl script there,
+so the Windows lookup uses `verilator_bin`.

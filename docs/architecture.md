@@ -257,16 +257,28 @@ never leak variables into the caller's scope.
 
 ## 5. VS Code integration (`.vscode/`)
 
-- `extensions.json`: recommends Surfer (`surfer-project.surfer`), VaporView
-  (`lramseyer.vaporview`), CMake Tools (`ms-vscode.cmake-tools`), a Verilog/SV language
-  extension (e.g. `mshr-h.veriloghdl`), Graphviz preview (`tintinweb.graphviz-interactive-preview`).
-  **Verify extension IDs and custom-editor viewType names** before wiring
-  `workbench.editorAssociations` (`*.fst`, `*.vcd` → waveform viewer).
-- `tasks.json`: Bootstrap, Configure, Simulate, Simulate + Show Waveform, Synthesize,
-  Schematic, Bitstream, Report, Flash — all call `cmake --build --preset ... --target ...`;
-  problem matchers for Icarus/Verilator/Yosys/nextpnr error formats.
-- `settings.json`: CMake Tools uses the presets and `${workspaceFolder}/.toolchain/ninja`, the
-  Verilog linter points at the managed iverilog/verilator, file associations for `.sv/.svh/.xdc`.
+- `extensions.json`: Surfer (`surfer-project.surfer`), VaporView (`lramseyer.vaporview`),
+  CMake Tools (`ms-vscode.cmake-tools`), Verilog-HDL (`mshr-h.veriloghdl`), Graphviz preview
+  (`tintinweb.graphviz-interactive-preview`). IDs verified on Open VSX (2026-11-30).
+- `settings.json`:
+  - `cmake.useCMakePresets: always`, `cmake.configureOnOpen: false` (a configure may download
+    the toolchain, so it should not start just because the folder was opened).
+  - `workbench.editorAssociations`: `*.fst` / `*.vcd` / `*.ghw` → `surfer.waveformViewer`
+    (VaporView's viewType is `vaporview.waveformViewer`; mshr-h also claims `*.vcd` with
+    `verilog.fliplotEditor`, hence the explicit association).
+  - Linter `iverilog` with `-g2012 -Wall -i`: the extension lints only the open file, and `-i`
+    ignores modules defined in other files.
+  - `verilog.linting.path` is **not** set: it is a directory joined with `iverilog`, it gets no
+    `${workspaceFolder}` expansion, and on Windows the suite's executables also need `lib/` on
+    PATH. The README tells users to set PATH (or the user setting) themselves.
+  - `.toolchain/` and `build*/` are excluded from search and file watching.
+- `tasks.json`: 12 `FPGA: …` process tasks that only call `cmake` / `ctest` (Bootstrap, Doctor,
+  Configure, Simulate, Simulate + waveform, Synthesize, Schematic, Bitstream, Report, Flash,
+  Build target… with a prompt, Run tests). Build tasks depend on `FPGA: Configure`. Inline problem
+  matchers: HDL errors (`file:line: error:` / `ERROR:` / `syntax error` from Icarus and Yosys),
+  HDL warnings (`warning:` / `Warning:` / `sorry:`), Verilator `%Error|%Warning[-CODE]: file:line:col:`.
+  nextpnr errors carry no file location and are not matched.
+- `tests/quick/test_vscode.cmake` checks tasks/settings/extensions against the repo.
 - `CMakePresets.json` (repo root): `default` (Ninja, `build/`), `ci` (`FPGA_TOOLCHAIN_MODE=MANAGED`).
 
 ## 6. Repository layout
@@ -293,7 +305,7 @@ examples/basys3_counter/
   rtl/  tb/  constraints/basys3.xdc
 tests/                        CTest: quick (no toolchain) unit tests, smoke e2e, fixtures/
 .vscode/                      tasks.json, settings.json, extensions.json
-.github/workflows/ci.yml      matrix: ubuntu-24.04, macos-14 (arm64), windows-latest
+.github/workflows/ci.yml      matrix: ubuntu-24.04, macos-latest (arm64), windows-latest
 ```
 
 ## 7. HDL & constraint conventions
@@ -332,8 +344,19 @@ tests/                        CTest: quick (no toolchain) unit tests, smoke e2e,
 - `ctest --preset default -L sim` must pass on every platform; `-L bitstream` on the platforms
   in §2.2 that support it. Bitstream test = build succeeds and the `.bit` file is non-empty with
   a valid Xilinx sync word (`0xAA995566`) — checked by a `cmake -P` script.
-- CI caches `.toolchain/` keyed on the hash of `cmake/FPGAToolchainVersions.cmake`, runs
-  bootstrap → configure → `sim` → ctest → `bitstream` → uploads `.bit` + reports as artifacts.
+- CI (`.github/workflows/ci.yml`) runs on `ubuntu-24.04`, `macos-latest` (Apple Silicon; the
+  `macos-14` image was retired) and `windows-latest`: bootstrap → `cmake --preset ci` →
+  `ctest --preset ci` → uploads `.bit` + `*_report.md` (and logs on failure).
+  - It caches `.toolchain/downloads` (archives, ~0.8 GB per OS), keyed on OS + arch + the hash of
+    `cmake/FPGAToolchainVersions.cmake`. The extracted trees (~3.7 GB per OS) would exceed
+    GitHub's 10 GB cache limit for three OSes. The cache is saved right after bootstrap, so a
+    test failure does not lose it. `FPGA_KEEP_DOWNLOADS=ON` is set only on the bootstrap step
+    (as a job-level variable it leaked into `quick.provision`).
+  - Linux also configures with `-DFPGA_TEST_VERILATOR=ON` (adds `sim.smoke_verilator` and
+    `sim.counter_top_verilator`; the runner has g++ and make).
+  - A whole run takes about 1.5 minutes per OS with a warm cache.
+  - `tests/quick/test_ci.cmake` checks the workflow text (matrix, cache key, presets, pinned
+    actions, no extra host tools).
 - `flash` is never run in CI (no hardware); document manual verification.
 - Label `quick`: script-mode unit tests that need NO toolchain download (platform detection,
   report parsing and bitstream check against fixtures in `tests/fixtures/`). Each sub-step adds
@@ -360,11 +383,23 @@ Resolved in step 2a by inspecting the installed Windows bundles (2026-11-30):
 - Extraction had no MAX_PATH problems (repo path without spaces). Sizes: OSS CAD Suite 2.1 GB,
   openXC7 1.6 GB.
 
-Still open:
-1. VS Code custom-editor viewType IDs for Surfer / VaporView (Step 3).
+Resolved in step 3:
+- VS Code viewTypes: `surfer.waveformViewer`, `vaporview.waveformViewer` (see §5).
+- The suite's `verilator_bin` has its build-time root baked in (`/yosyshq/share/verilator` on
+  Windows). `fpga_compute_env()` sets `VERILATOR_ROOT` to the bundled `share/verilator` when the
+  managed Verilator is used. With it, `verilator --lint-only` works on Windows without a C++
+  compiler (a possible future `<n>_lint` target).
+- Icarus cannot index a constant array with two variables (`LIT[s][d]` asserts at run time);
+  use a flat vector (`LIT[s*16 + d]`). A `case` of constant part-selects inside `always_comb`
+  gives "sorry: constant selects" notes; an indexed part-select (`v[{i, 2'b00} +: 4]`) does not.
+- The Linux and macOS bundles work: CI passes on all three hosts (first run 2026-11-30).
+
 Resolved in 2d: `cmake -E env ... -- fasm2frames.cmd args` works (verified).
 Resolved in 2b: CMake loads CMAKE_TOOLCHAIN_FILE before the Ninja generator looks for its make
 program, so the toolchain file can provision Ninja (verified with .toolchain/ninja deleted).
 Also found: on Windows the suite exes (yosys, vvp, ...) need OSS CAD Suite `lib/` on PATH (DLLs), so
 EVERY tool invocation must go through `fpga_env_command()`; `bin/verilator` is a perl script there,
 so the Windows lookup uses `verilator_bin`.
+
+Still open:
+- Flashing a real Basys 3 (no board yet): the Zadig / udev steps in the README are unverified.

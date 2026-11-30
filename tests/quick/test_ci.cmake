@@ -27,7 +27,7 @@ endfunction()
 _preset_names(configurePresets configure_presets)
 _preset_names(testPresets test_presets)
 
-foreach(os ubuntu-24.04 macos-14 windows-latest)
+foreach(os ubuntu-24.04 macos-latest windows-latest)
   if(NOT yml MATCHES "os: ${os}[ \t\r\n#]")
     fail("matrix has no 'os: ${os}'")
   endif()

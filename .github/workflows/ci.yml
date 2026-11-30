@@ -28,7 +28,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             verilator: "ON"   # the runner has g++ and make
-          - os: macos-14      # Apple Silicon
+          - os: macos-latest  # Apple Silicon (macos-14 images were retired)
             verilator: "OFF"
           - os: windows-latest
             verilator: "OFF"

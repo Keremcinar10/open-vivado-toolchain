@@ -40,7 +40,7 @@ prjxray, chipdb) and Ninja.
 - A PostToolUse hook syntax-checks edited `.cmake`/`.json`/`.sv` files. If it reports an error, fix
   it immediately.
 
-## Commands (target state)
+## Commands (all working since step 2d)
 ```sh
 cmake -P cmake/scripts/bootstrap.cmake         # or scripts/bootstrap.ps1 / .sh
 cmake --preset default

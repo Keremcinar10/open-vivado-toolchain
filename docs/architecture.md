@@ -208,15 +208,25 @@ add_verilog_simulation(<name>
     TESTBENCH <tb files...>
     [SOURCES <rtl files...>] [LINK <libs...>]
     [SIMULATOR ICARUS|VERILATOR]      # default: ${FPGA_DEFAULT_SIMULATOR} (ICARUS)
-    [DEFINES ...] [INCLUDE_DIRS ...] [TIMEOUT <s>] [NO_TEST])
+    [DEFINES ...] [INCLUDE_DIRS ...] [ARGS <plusargs...>]
+    [PASS_REGEX <re>] [TIMEOUT <s>]   # default 300 s
+    [WORKING_DIRECTORY <dir>]         # default build/.../<name>/ ($readmemh paths!)
+    [NO_TEST] [NO_AGGREGATE])
 
 add_fpga_bitstream(<name>
     BOARD basys3                      # loads cmake/boards/basys3.cmake (part, cable, clock)
     TOP_MODULE <top>
-    SOURCES <rtl...> [LINK <libs...>]
-    CONSTRAINTS <xdc...>
-    [PART <override>] [FREQ_MHZ <n>] [YOSYS_ARGS ...] [NEXTPNR_ARGS ...])
+    CONSTRAINTS <xdc...>              # several files are merged
+    [SOURCES <rtl...>] [LINK <libs...>] [DEFINES ...] [INCLUDE_DIRS ...]
+    [PART <override>] [FREQ_MHZ <n>]  # default: board clock (100 MHz)
+    [YOSYS_ARGS ...] [NEXTPNR_ARGS ...]
+    [STRICT_TIMING]                   # fail P&R on timing violations (default: warn, like Vivado)
+    [NO_TEST] [NO_AGGREGATE])
 ```
+
+Cache options: `FPGA_DEFAULT_SIMULATOR`, `FPGA_WAVE_FORMAT` (FST|VCD), `FPGA_WAVE_VIEWER`
+(AUTO|VSCODE|SURFER|GTKWAVE|NONE), `FPGA_AGGREGATE_TARGETS`, `FPGA_DEFAULT_WAVE_TARGET`,
+`FPGA_DEFAULT_FLASH_TARGET`, plus the toolchain options in §2.3.
 
 Libraries are `INTERFACE` targets carrying properties `FPGA_SOURCES`, `FPGA_INCLUDE_DIRS`,
 `FPGA_DEFINES`, `FPGA_LINK`; consumers flatten them transitively (dedupe, keep order).
@@ -225,8 +235,9 @@ Generated targets (per `<name>`) and aggregate targets:
 
 | Per design             | What it does                                             | Aggregate |
 |------------------------|----------------------------------------------------------|-----------|
+| `<name>_image`         | compile only (`.vvp` / Verilator binary), incremental    | –           |
 | `<name>_sim`           | compile + run simulation → `<b>/<name>/<name>.fst`        | `sim`       |
-| `<name>_wave`          | `<name>_sim`, then open waveform in VS Code (`code -r`)   | `wave`      |
+| `<name>_wave`          | run sim, then open the waveform (even on failure)         | `wave`      |
 | `<name>_synth`         | Yosys → netlist JSON + `stat` utilization                 | `synth`     |
 | `<name>_schematic`     | RTL `.dot` (+ `.svg` if netlistsvg/graphviz available)    | `schematic` |
 | `<name>_pnr`           | nextpnr-xilinx → `.fasm` + `report.json`                  | `pnr`       |

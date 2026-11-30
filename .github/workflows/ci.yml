@@ -1,4 +1,4 @@
-# CI: bootstrap the managed toolchain, then run every CTest (quick, sim, synth, bitstream) on
+# CI: bootstrap the managed toolchain, then run every CTest (quick, sim, lint, synth, bitstream) on
 # the three hosts that support the full Basys 3 flow (docs/architecture.md section 2.2).
 # Only CMake is needed on the runner. The toolchain *archives* are cached (about 0.8 GB per OS);
 # the extracted trees (about 3.7 GB per OS) would not fit GitHub's 10 GB cache limit for 3 OSes.
@@ -62,7 +62,7 @@ jobs:
       - name: Configure
         run: cmake --preset ci -DFPGA_TEST_VERILATOR=${{ matrix.verilator }}
 
-      - name: Test (quick, sim, synth, bitstream)
+      - name: Test (quick, sim, lint, synth, bitstream)
         run: ctest --preset ci
 
       - name: Upload bitstreams and reports

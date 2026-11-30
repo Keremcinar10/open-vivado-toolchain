@@ -44,7 +44,7 @@ prjxray, chipdb) and Ninja.
 ```sh
 cmake -P cmake/scripts/bootstrap.cmake         # or scripts/bootstrap.ps1 / .sh
 cmake --preset default
-cmake --build --preset default --target sim    # wave | synth | schematic | bitstream | report | flash
+cmake --build --preset default --target sim    # wave | lint | synth | schematic | bitstream | report | flash
 ctest --preset default -L quick                # fast, no toolchain needed
 cmake -P cmake/scripts/doctor.cmake
 ```

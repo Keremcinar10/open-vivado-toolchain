@@ -298,6 +298,7 @@ never leak variables into the caller's scope.
 ```
 CLAUDE.md                     slim, auto-loaded rules + pointers
 docs/architecture.md          this file (detailed design, read on demand)
+docs/manual-checks.md         checklists that need a person (VS Code UI, real board)
 .claude/                      settings.json (hook, no attribution), hooks/, agents/fpga-reviewer.md
 README.md                     user-facing quick start
 CMakeLists.txt                top-level: includes cmake/, adds examples/ and tests/
@@ -369,7 +370,13 @@ tests/                        CTest: quick (no toolchain) unit tests, smoke e2e,
   - A whole run takes about 1.5 minutes per OS with a warm cache.
   - `tests/quick/test_ci.cmake` checks the workflow text (matrix, cache key, presets, pinned
     actions, no extra host tools).
-- `flash` is never run in CI (no hardware); document manual verification.
+- `flash` is never run in CI (no hardware). Manual checks (VS Code UI, board) are listed in
+  `docs/manual-checks.md`.
+- Fresh-clone end-to-end run (step 4b, 2026-11-30, Windows 11, GitHub clone of `ce588e0`, no
+  `FPGA_*` environment): `scripts/bootstrap.ps1` with a full download took ~14 min and 3.7 GB.
+  Then doctor, configure (no new download), `sim`, `lint`, `synth`, `schematic`, `bitstream`,
+  `report` and `ctest --preset default` (28/28) all passed, following the README as written.
+  A second bootstrap from Git Bash (`scripts/bootstrap.sh`) was a 1 s no-op.
 - Label `quick`: script-mode unit tests that need NO toolchain download (platform detection,
   report parsing and bitstream check against fixtures in `tests/fixtures/`). Each sub-step adds
   some. The `fpga-reviewer` subagent (`.claude/agents/`) runs them plus a diff review.

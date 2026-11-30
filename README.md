@@ -128,7 +128,7 @@ Open the repository folder and install the recommended extensions when asked
 Graphviz Interactive Preview.
 
 - **Tasks** (`Terminal → Run Task…`, all prefixed `FPGA:`): Bootstrap toolchain, Doctor, Configure,
-  Simulate, Simulate + waveform, Lint, Synthesize, Schematic, Bitstream, Report, Flash, Build target…,
+  Simulate, Simulate + waveform, Lint, Synthesize, Schematic, Bitstream, Report, Flash, Build target...,
   Run tests. `Ctrl+Shift+B` runs Bitstream; `Run Test Task` runs Simulate.
 - Compile errors from Icarus, Yosys and Verilator show up in the **Problems** panel.
 - `.fst` / `.vcd` files open in **Surfer** (`workbench.editorAssociations`). The `wave` targets
@@ -150,7 +150,7 @@ Graphviz Interactive Preview.
 `<n>_flash_persist` writes the SPI flash. Both use `openFPGALoader -b basys3`.
 
 > Not yet verified with a real board: the steps below follow the openFPGALoader documentation
-> and the usual WinUSB setup.
+> and the usual WinUSB setup. The checklist is in [`docs/manual-checks.md`](docs/manual-checks.md).
 
 **Linux:** allow access to the FTDI chip (`0403:6010`) without root. This is the rule from
 openFPGALoader's `99-openfpgaloader.rules`:
@@ -203,7 +203,8 @@ Linux it also runs the testbenches with Verilator.
 - `-DFPGA_TEST_VERILATOR=ON`: also run the testbenches with Verilator. Only this optional test
   needs a C++ compiler and make on PATH; the normal flow does not.
 
-Design details: [`docs/architecture.md`](docs/architecture.md).
+Design details: [`docs/architecture.md`](docs/architecture.md). Checks that need a person (VS Code
+UI, a real board): [`docs/manual-checks.md`](docs/manual-checks.md).
 
 ## License
 

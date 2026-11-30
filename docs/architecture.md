@@ -118,12 +118,16 @@ dir and then an atomic rename, so an interrupted download never leaves a half-in
 Managed layout:
 ```
 .toolchain/
-  downloads/                 archives (+ .sha256), safe to delete
+  downloads/                 archives being fetched; deleted after install unless FPGA_KEEP_DOWNLOADS=ON
   oss-cad-suite/             extracted bundle
   openxc7/                   extracted bundle
   ninja/                     ninja[.exe]
   toolchain-manifest.cmake   installed versions + paths (read by toolchain-fpga.cmake)
+  <bundle>/.fpga-bundle-stamp  two lines: tag, asset file; a matching stamp = installed (no-op)
+  .lock                      file(LOCK) guard; .tmp-<bundle>/ = in-progress extraction
 ```
+Offline labs: FPGA_TOOLCHAIN_ARCHIVE_DIR. Mirror: FPGA_DOWNLOAD_MIRROR (base URL + asset name).
+Quiet: FPGA_QUIET_DOWNLOAD. All settings are read from a CMake variable or the environment.
 
 ## 3. Build flow (per design)
 
@@ -304,18 +308,25 @@ tests/                        CTest: quick (no toolchain) unit tests, smoke e2e,
   `.cmake`/`CMakeLists.txt`/`.json`/`.sv` file (parse only, never executes; CMake line numbers are
   +1 because of the injected `return()`).
 
-## 10. Open questions / risks (resolve during Phase 1 Step 2–4)
+## 10. Open questions / risks
 
-1. nextpnr-xilinx CLI: the package inventory says himbaechel style (`--device <part> -o xdc= -o fasm=
-   --report`), openXC7 demo Makefiles use legacy `--chipdb --xdc --fasm` + `fpga-as`. Decision:
-   probe `nextpnr-xilinx --help` at configure (`FPGA_NEXTPNR_CLI_STYLE` HIMBAECHEL|LEGACY); use
-   `fpga-as` if present, else `fasm2frames` + `xc7frames2bit`.
-2. Windows OSS CAD Suite: location of `python3` and whether `fasm2frames` works with only
-   `bin/` + `lib/` on PATH; whether extraction hits MAX_PATH.
-3. `$fatal` exit code differs across simulator versions → handled by `cmake/scripts/run_sim.cmake`
-   (exit code AND output regex).
-4. VS Code custom editor viewType IDs for Surfer / VaporView.
-5. Whether OSS CAD Suite ships Graphviz `dot` (for SVG schematics) — otherwise `.dot` +
-   Graphviz preview extension only.
-6. Whether a pinned Ninja is needed on all platforms or OSS CAD Suite already ships one.
+Resolved in step 2a by inspecting the installed Windows bundles (2026-11-30):
+- nextpnr-xilinx 7077312a uses the **himbaechel CLI**: `--device`, `-o xdc=`, `-o fasm=`, `--report`,
+  `--freq`, `-l`. `--chipdb` is optional. A `--help` probe is kept only for older system installs.
+- **No `fpga-as`** in the package → bitstream = `fasm2frames.cmd` + `xc7frames2bit.exe`.
+- openXC7 `.cmd` launchers need Python → set **`OPENXC7_PYTHON`** to OSS CAD Suite `lib/python3.exe`.
+- OSS CAD Suite Windows env (from `environment.bat`) to mirror in `FPGA_TOOLCHAIN_ENV`:
+  - `PATH` gets `bin` and `lib`.
+  - `SSL_CERT_FILE`, `PYTHON_EXECUTABLE`, `QT_PLUGIN_PATH`, `GTK_EXE_PREFIX`/`GTK_DATA_PREFIX`, `GDK_PIXBUF_*`.
+  - `OPENFPGALOADER_SOJ_DIR=share/openFPGALoader`.
+- OSS CAD Suite Windows ships **no surfer, no Graphviz dot, no ninja**:
+  - Ninja comes from its own bundle.
+  - Windows wave fallback = gtkwave.
+  - Schematic = `.dot` + VS Code Graphviz preview.
+- Extraction had no MAX_PATH problems (repo path without spaces). Sizes: OSS CAD Suite 2.1 GB,
+  openXC7 1.6 GB.
 
+Still open:
+1. VS Code custom-editor viewType IDs for Surfer / VaporView (Step 3).
+2. Does `cmake -E env` (libuv spawn) run `.cmd` launchers correctly with arguments? (Step 2d)
+3. Does CMake let the toolchain file provision Ninja before the Ninja generator checks for it? (Step 2b)

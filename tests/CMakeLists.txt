@@ -13,5 +13,6 @@ _fpga_quick_test(find      test_find.cmake)
 _fpga_quick_test(toolchain test_toolchain.cmake "-DNINJA=${CMAKE_MAKE_PROGRAM}")
 _fpga_quick_test(run_sim   test_run_sim.cmake)
 _fpga_quick_test(report    test_report_bit.cmake)
+_fpga_quick_test(xdc       test_xdc.cmake)
 
 add_subdirectory(smoke)

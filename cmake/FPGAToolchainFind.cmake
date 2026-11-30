@@ -7,7 +7,7 @@
 #       source = MANAGED | SYSTEM | "" (not found). AUTO: managed first, then PATH.
 #   fpga_tool_version(<ID> <exe> <out>)    first line of the tool's version output (or "")
 #   fpga_compute_env(<out_list>)           `cmake -E env --modify` operations for managed bundles,
-#       e.g. "PATH=path_list_prepend:<dir>" / "OPENXC7_PYTHON=set:<exe>"
+#       e.g. "PATH=path_list_prepend:<dir>" / "OPENXC7_PYTHON=set:<exe>" / "VERILATOR_ROOT=set:<dir>"
 #   fpga_prjxray_db_dir(<out>)             prjxray-db root (managed openxc7 or $ENV{PRJXRAY_DB_DIR})
 # Never downloads anything; provisioning lives in FPGAToolchainProvision.cmake.
 include_guard(GLOBAL)
@@ -177,6 +177,20 @@ function(fpga_compute_env out)
     if(CMAKE_HOST_WIN32)
       list(APPEND ops "GTK_EXE_PREFIX=set:${odir}" "GTK_DATA_PREFIX=set:${odir}"
                       "QT_PLUGIN_PATH=set:${odir}/lib/qt6/plugins")
+    endif()
+    # The suite's verilator_bin has its build-time root baked in (/yosyshq/share/verilator on
+    # Windows), so point it at the bundled include/ dir - unless a non-managed Verilator is used.
+    if(EXISTS "${odir}/share/verilator/include/verilated.h")
+      set(vl_managed TRUE)
+      if(FPGA_VERILATOR_EXECUTABLE)
+        string(FIND "${FPGA_VERILATOR_EXECUTABLE}" "${odir}/" pos)
+        if(NOT pos EQUAL 0)
+          set(vl_managed FALSE)
+        endif()
+      endif()
+      if(vl_managed)
+        list(APPEND ops "VERILATOR_ROOT=set:${odir}/share/verilator")
+      endif()
     endif()
     # openXC7 launchers (fasm2frames) need a Python with fasm/prjxray importable; the suite's
     # interpreter is the only one guaranteed to exist on a bare host.

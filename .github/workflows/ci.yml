@@ -1,0 +1,86 @@
+# CI: bootstrap the managed toolchain, then run every CTest (quick, sim, synth, bitstream) on
+# the three hosts that support the full Basys 3 flow (docs/architecture.md section 2.2).
+# Only CMake is needed on the runner. The toolchain *archives* are cached (about 0.8 GB per OS);
+# the extracted trees (about 3.7 GB per OS) would not fit GitHub's 10 GB cache limit for 3 OSes.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # main runs finish (cache save)
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            verilator: "ON"   # the runner has g++ and make
+          - os: macos-14      # Apple Silicon
+            verilator: "OFF"
+          - os: windows-latest
+            verilator: "OFF"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CMake version
+        run: cmake --version
+
+      - name: Restore toolchain downloads
+        id: dl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .toolchain/downloads
+          key: fpga-dl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/FPGAToolchainVersions.cmake') }}
+
+      - name: Bootstrap toolchain
+        run: cmake -P cmake/scripts/bootstrap.cmake
+        env:
+          FPGA_KEEP_DOWNLOADS: "ON"  # keep .toolchain/downloads so it can be cached
+          FPGA_QUIET_DOWNLOAD: "ON"
+
+      # Saved right after bootstrap, so a later test failure does not lose the downloads.
+      - name: Save toolchain downloads
+        if: steps.dl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .toolchain/downloads
+          key: ${{ steps.dl-cache.outputs.cache-primary-key }}
+
+      - name: Configure
+        run: cmake --preset ci -DFPGA_TEST_VERILATOR=${{ matrix.verilator }}
+
+      - name: Test (quick, sim, synth, bitstream)
+        run: ctest --preset ci
+
+      - name: Upload bitstreams and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitstreams-${{ matrix.os }}
+          path: |
+            build-ci/**/*.bit
+            build-ci/**/*_report.md
+          if-no-files-found: warn
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.os }}
+          path: |
+            build-ci/**/*.log
+            build-ci/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore

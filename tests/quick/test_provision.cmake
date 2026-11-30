@@ -5,6 +5,11 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT WORK)
   message(FATAL_ERROR "pass -DWORK=<scratch dir>")
 endif()
+# Settings are also read from the environment (e.g. CI exports FPGA_KEEP_DOWNLOADS=ON); keep the
+# test hermetic.
+foreach(v FPGA_KEEP_DOWNLOADS FPGA_DOWNLOAD_MIRROR FPGA_TOOLCHAIN_ARCHIVE_DIR FPGA_TOOLCHAIN_DIR)
+  unset(ENV{${v}})
+endforeach()
 set(prov "${CMAKE_CURRENT_LIST_DIR}/../../cmake/FPGAToolchainProvision.cmake")
 # libcurl wants file:///C:/... for Windows drive paths, file:///abs on POSIX.
 if(WORK MATCHES "^[A-Za-z]:")

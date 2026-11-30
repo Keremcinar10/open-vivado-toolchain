@@ -22,6 +22,7 @@ fake_tool("${tc}/oss-cad-suite/bin/yosys${exe}")
 fake_tool("${tc}/oss-cad-suite/lib/python3${exe}")
 fake_tool("${tc}/openxc7/bin/nextpnr-xilinx${exe}")
 file(MAKE_DIRECTORY "${tc}/oss-cad-suite/share/openFPGALoader")
+fake_tool("${tc}/oss-cad-suite/share/verilator/include/verilated.h")
 file(MAKE_DIRECTORY "${tc}/openxc7/share/nextpnr/external/prjxray-db/artix7")
 file(WRITE "${tc}/toolchain-manifest.cmake"
   "set(FPGA_MANAGED_OSS_CAD_SUITE_DIR \"${tc}/oss-cad-suite\")\n"
@@ -64,7 +65,8 @@ fpga_compute_env(ops)
 foreach(want "PATH=path_list_prepend:${tc}/oss-cad-suite/bin"
              "PATH=path_list_prepend:${tc}/openxc7/bin"
              "OPENFPGALOADER_SOJ_DIR=set:${tc}/oss-cad-suite/share/openFPGALoader"
-             "OPENXC7_PYTHON=set:${tc}/oss-cad-suite/lib/python3${exe}")
+             "OPENXC7_PYTHON=set:${tc}/oss-cad-suite/lib/python3${exe}"
+             "VERILATOR_ROOT=set:${tc}/oss-cad-suite/share/verilator")
   if(NOT want IN_LIST ops)
     message(SEND_ERROR "FAIL env op missing: ${want}\n  have: ${ops}")
     math(EXPR fails "${fails}+1")
@@ -77,6 +79,14 @@ if(NOT io GREATER ix)
   message(SEND_ERROR "FAIL PATH order")
   math(EXPR fails "${fails}+1")
 endif()
+# A non-managed Verilator must not get the bundled VERILATOR_ROOT.
+set(FPGA_VERILATOR_EXECUTABLE "${WORK}/sys/verilator${exe}")
+fpga_compute_env(ops)
+if("VERILATOR_ROOT=set:${tc}/oss-cad-suite/share/verilator" IN_LIST ops)
+  message(SEND_ERROR "FAIL VERILATOR_ROOT set for a system verilator")
+  math(EXPR fails "${fails}+1")
+endif()
+unset(FPGA_VERILATOR_EXECUTABLE)
 fpga_prjxray_db_dir(db)
 expect("prjxray db dir" "${db}" "${tc}/openxc7/share/nextpnr/external/prjxray-db")
 

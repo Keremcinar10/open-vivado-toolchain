@@ -8,6 +8,10 @@ prjxray, chipdb) and Ninja.
 
 ## Where things are (read on demand, never whole files by default)
 - **Live status / next action:** Claude memory `project-progress-handoff.md` (read first).
+- **Memory is mirrored in the repo** (`.claude/memory/`, plans in `.claude/plans/`) so work can move
+  between machines. On a new machine or clone, if auto-memory is empty: run
+  `cmake -DMODE=restore -P .claude/memory-sync.cmake`, then restart Claude Code (or read
+  `.claude/memory/` directly for this session).
 - **Code map** (one line per file, public symbols): memory `project-codemap.md`. Use it instead of
   opening files; open a file only to edit it, and then only the needed range.
 - **Detailed design:** `docs/architecture.md`. Run `grep -n "^##" docs/architecture.md`, then Read
@@ -33,7 +37,8 @@ prjxray, chipdb) and Ninja.
   2. add `quick` tests
   3. run the `fpga-reviewer` subagent
   4. fix what it finds
-  5. update memory (progress + codemap)
+  5. update memory (progress + codemap), then `cmake -DMODE=backup -P .claude/memory-sync.cmake`
+     so the commit carries it (copy a new plan file into `.claude/plans/` once by hand)
   6. ask the user, then commit
 - Commits: one per sub-step, message `step2a: <summary>`. **No Co-Authored-By / Claude
   attribution** (also enforced in `.claude/settings.json`). Push only when the user says so.

@@ -1,0 +1,9 @@
+- [START HERE: progress & next action](project-progress-handoff.md) — current sub-step, checklist, session log
+- [Code map](project-codemap.md) — one line per file + public symbols; read instead of opening files
+- [Token efficiency](feedback-token-efficiency.md) — headers/grep/offset reads, compact memory, no log dumps
+- [Git workflow](feedback-git-workflow.md) — commit per sub-step, NO Claude attribution, ask before commit/push
+- [Keep memory updated](feedback-keep-memory-updated.md) — update progress + codemap after every sub-step, then backup to the repo (memory-sync.cmake)
+- [Dev environment](user-dev-environment.md) — Windows 11, CMake 4.3.2, no Python/Ninja/make/compiler/jq
+- [Toolchain sources](reference-toolchain-sources.md) — pinned OSS CAD Suite / openXC7 / Ninja tags, URLs, SHA256
+- [User language & pacing](user-language-and-pacing.md) — Turkish replies, English code; numbered steps
+- [Plan first](feedback-plan-first.md) — every step needs an approved plan file (~/.claude/plans/) before code

@@ -1,0 +1,10 @@
+{"fmax": {"clk": {"achieved": 372.5782470703125, "constraint": 100}, "clk_fast": {"achieved": 180.25, "constraint": 250}, "clk_free": {"achieved": 55.5}},
+ "utilization": {
+  "SLICE_LUTX": {"available": 20800, "used": 2080},
+  "SLICE_FFX": {"available": 41600, "used": 27},
+  "CARRY4": {"available": 8150, "used": 7},
+  "RAMB36E1": {"available": 50, "used": 1},
+  "IOB33_INBUF_EN": {"available": 106, "used": 2},
+  "IOB33_OUTBUF": {"available": 106, "used": 1},
+  "BUFGCTRL": {"available": 32, "used": 1}
+ }}

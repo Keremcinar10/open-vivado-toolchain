@@ -18,3 +18,10 @@ add_verilog_simulation(smoke_fail
   NO_AGGREGATE)
 set_tests_properties(sim.smoke_fail PROPERTIES
   PASS_REGULAR_EXPRESSION "smoke_fail: FAIL - output matched failure pattern 'TEST FAILED'")
+
+# Full Basys 3 flow: synth -> schematic -> P&R -> bitstream (+ report, flash).
+add_fpga_bitstream(smoke_basys3
+  BOARD       basys3
+  TOP_MODULE  blinky
+  LINK        smoke_rtl
+  CONSTRAINTS constraints/blinky_basys3.xdc)

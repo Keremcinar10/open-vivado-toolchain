@@ -3,14 +3,14 @@
 #   add_verilog_simulation(<name> TOP_MODULE <tb> TESTBENCH <files...> [SOURCES ...] [LINK ...]
 #       [SIMULATOR ICARUS|VERILATOR] [DEFINES ...] [INCLUDE_DIRS ...] [ARGS <plusargs...>]
 #       [PASS_REGEX <re>] [TIMEOUT <s>] [WORKING_DIRECTORY <dir>] [NO_TEST] [NO_AGGREGATE])
-#     -> targets <name>_image (compile), <name>_sim (always re-runs), <name>_wave (sim + viewer),
-#        CTest sim.<name>. ARGS/CMD elements must not contain "|" (run_sim separator).
-#   add_fpga_bitstream(...)  - step 2d
-# Aggregate targets (FPGA_AGGREGATE_TARGETS=ON): sim (all), wave (FPGA_DEFAULT_WAVE_TARGET/first).
-# Options: FPGA_DEFAULT_SIMULATOR (ICARUS), FPGA_WAVE_FORMAT (FST|VCD),
-#   FPGA_WAVE_VIEWER (AUTO|VSCODE|SURFER|GTKWAVE|NONE).
-# Outputs: ${CMAKE_CURRENT_BINARY_DIR}/<name>/ (<name>.vvp|obj_dir, <name>.fst, <name>_sim.log).
-# Every tool runs through fpga_env_command() (managed PATH/DLLs, see toolchain-fpga.cmake).
+#     -> <name>_image (compile), <name>_sim (always re-runs), <name>_wave; CTest sim.<name>
+#   add_fpga_bitstream(<name> BOARD basys3 TOP_MODULE <top> CONSTRAINTS <xdc...> [SOURCES ...]
+#       [LINK ...] [PART] [FREQ_MHZ] [DEFINES] [INCLUDE_DIRS] [YOSYS_ARGS] [NEXTPNR_ARGS]
+#       [STRICT_TIMING] [NO_TEST] [NO_AGGREGATE])
+#     -> <name>_synth _schematic _pnr _bitstream _report _flash _flash_persist; CTest synth./bitstream.
+# Aggregates: sim synth schematic pnr bitstream report; wave/flash = FPGA_DEFAULT_{WAVE,FLASH}_TARGET.
+# Outputs in ${CMAKE_CURRENT_BINARY_DIR}/<name>/. All tools run via fpga_env_command().
+# Full option/behaviour reference: docs/architecture.md §3-§4.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/toolchain-fpga.cmake")
 set(_FPGA_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -24,6 +24,7 @@ set(FPGA_WAVE_VIEWER "AUTO" CACHE STRING "Waveform viewer: AUTO, VSCODE, SURFER,
 set_property(CACHE FPGA_WAVE_VIEWER PROPERTY STRINGS AUTO VSCODE SURFER GTKWAVE NONE)
 option(FPGA_AGGREGATE_TARGETS "Create aggregate targets (sim, wave, synth, ...)" ON)
 set(FPGA_DEFAULT_WAVE_TARGET "" CACHE STRING "Simulation opened by the 'wave' target (default: first)")
+set(FPGA_DEFAULT_FLASH_TARGET "" CACHE STRING "Bitstream programmed by 'flash' (default: first)")
 
 function(_fpga_check_wave_target)
   get_property(name GLOBAL PROPERTY _FPGA_WAVE_TARGET)
@@ -305,5 +306,276 @@ function(add_verilog_simulation name)
     # Tests that drive the build tree must not run ninja concurrently.
     set_tests_properties(sim.${name} PROPERTIES LABELS sim RESOURCE_LOCK fpga_build_tree
       TIMEOUT ${A_TIMEOUT})
+  endif()
+endfunction()
+
+# ---------------------------------------------------------------- bitstream flow (step 2d)
+# A target that only prints why it cannot work (unsupported host, missing tool) and fails.
+function(_fpga_failing_target target msg)
+  add_custom_target(${target}
+    COMMAND "${CMAKE_COMMAND}" -E echo "[fpga] ${msg}"
+    COMMAND "${CMAKE_COMMAND}" -E false VERBATIM)
+endfunction()
+
+# Yosys `read_verilog` line for all sources (quoted paths, -D/-I flags).
+function(_fpga_yosys_read out)
+  # Yosys treats a quoted token as a FILE name (verified), so -D/-I must stay unquoted and
+  # therefore cannot contain spaces or quotes. Source file names are quoted (that works).
+  set(line "read_verilog -sv")
+  foreach(d IN LISTS C_DEFS)
+    if(d MATCHES "[ \t\"]")
+      message(FATAL_ERROR "[fpga] DEFINES '${d}': spaces/quotes are not supported for synthesis "
+        "(Yosys script tokens). Use a numeric value or put the `define in a header.")
+    endif()
+    string(APPEND line " -D${d}")
+  endforeach()
+  foreach(i IN LISTS C_INCS)
+    if(i MATCHES "[ \t\"]")
+      message(FATAL_ERROR "[fpga] INCLUDE_DIRS '${i}' contains spaces/quotes, which Yosys cannot "
+        "take in -I. Move the project to a path without spaces.")
+    endif()
+    string(APPEND line " -I${i}")
+  endforeach()
+  foreach(s IN LISTS C_SOURCES)
+    string(APPEND line " \"${s}\"")
+  endforeach()
+  set(${out} "${line}" PARENT_SCOPE)
+endfunction()
+
+# The managed nextpnr-xilinx uses the himbaechel CLI (-o xdc=/fasm=). Older standalone builds
+# (--xdc/--fasm/--chipdb) are not supported; fail early with a clear message.
+function(_fpga_check_nextpnr_cli)
+  if("${_FPGA_NEXTPNR_PROBED}" STREQUAL "${FPGA_NEXTPNR_XILINX_EXECUTABLE}")
+    return()
+  endif()
+  fpga_env_command(env)
+  execute_process(COMMAND ${env} "${FPGA_NEXTPNR_XILINX_EXECUTABLE}" --help
+    OUTPUT_VARIABLE h ERROR_VARIABLE h TIMEOUT 30)
+  if(NOT h MATCHES "--vopt" OR NOT h MATCHES "--device")
+    message(FATAL_ERROR "[fpga] ${FPGA_NEXTPNR_XILINX_EXECUTABLE} does not support the himbaechel "
+      "CLI (--device, -o xdc=/fasm=). Use the managed openXC7 bundle (FPGA_TOOLCHAIN_MODE=MANAGED).")
+  endif()
+  set(_FPGA_NEXTPNR_PROBED "${FPGA_NEXTPNR_XILINX_EXECUTABLE}" CACHE INTERNAL "")
+endfunction()
+
+function(add_fpga_bitstream name)
+  cmake_parse_arguments(PARSE_ARGV 1 A "STRICT_TIMING;NO_TEST;NO_AGGREGATE"
+    "BOARD;TOP_MODULE;PART;FREQ_MHZ"
+    "SOURCES;LINK;CONSTRAINTS;DEFINES;INCLUDE_DIRS;YOSYS_ARGS;NEXTPNR_ARGS")
+  if(A_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "add_fpga_bitstream(${name}): unknown arguments: ${A_UNPARSED_ARGUMENTS}")
+  endif()
+  if(NOT A_BOARD OR NOT A_TOP_MODULE OR NOT A_CONSTRAINTS)
+    message(FATAL_ERROR "add_fpga_bitstream(${name}): BOARD, TOP_MODULE and CONSTRAINTS are required")
+  endif()
+  set(board_file "${_FPGA_CMAKE_DIR}/boards/${A_BOARD}.cmake")
+  if(NOT EXISTS "${board_file}")
+    file(GLOB known RELATIVE "${_FPGA_CMAKE_DIR}/boards" "${_FPGA_CMAKE_DIR}/boards/*.cmake")
+    message(FATAL_ERROR "add_fpga_bitstream(${name}): unknown BOARD '${A_BOARD}' (known: ${known})")
+  endif()
+  include("${board_file}")
+  set(part "${FPGA_BOARD_PART}")
+  if(A_PART)
+    set(part "${A_PART}")
+  endif()
+  set(freq "${FPGA_BOARD_CLOCK_MHZ}")
+  if(A_FREQ_MHZ)
+    set(freq "${A_FREQ_MHZ}")
+  endif()
+
+  _fpga_collect(C SOURCES ${A_SOURCES} INCLUDE_DIRS ${A_INCLUDE_DIRS} DEFINES ${A_DEFINES}
+                LINK ${A_LINK})
+  if(NOT C_SOURCES)
+    message(FATAL_ERROR "add_fpga_bitstream(${name}): no SOURCES (directly or via LINK)")
+  endif()
+  _fpga_header_deps(hdrs ${C_INCS})
+  _fpga_abs(xdcs ${A_CONSTRAINTS})
+  set(out "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+  file(MAKE_DIRECTORY "${out}")
+  fpga_env_command(env)
+  fpga_require_tools(YOSYS)
+  _fpga_yosys_read(read_line)
+
+  # --- synthesis -----------------------------------------------------------
+  set(json "${out}/${name}.json")
+  set(stat "${out}/${name}_utilization_synth.txt")
+  string(JOIN " " yargs ${A_YOSYS_ARGS})
+  file(CONFIGURE OUTPUT "${out}/synth.ys" @ONLY CONTENT
+"# Generated by add_fpga_bitstream(${name}) - do not edit.
+${read_line}
+hierarchy -check -top ${A_TOP_MODULE}
+synth_xilinx -flatten -abc9 -arch xc7 -top ${A_TOP_MODULE} ${yargs}
+tee -q -o \"${stat}\" stat -tech xilinx
+write_json \"${json}\"
+")
+  add_custom_command(OUTPUT "${json}" BYPRODUCTS "${stat}" "${out}/synth.log"
+    COMMAND ${env} "${FPGA_YOSYS_EXECUTABLE}" -q -l "${out}/synth.log" -s "${out}/synth.ys"
+    DEPENDS ${C_SOURCES} ${hdrs} "${out}/synth.ys"
+    COMMENT "[synth] ${name}: Yosys synth_xilinx (log: ${out}/synth.log)" VERBATIM)
+  add_custom_target(${name}_synth DEPENDS "${json}")
+
+  # --- RTL schematic (pre-techmap, readable) ---------------------------------
+  set(dot "${out}/${name}_schematic.dot")
+  file(CONFIGURE OUTPUT "${out}/schematic.ys" @ONLY CONTENT
+"# Generated by add_fpga_bitstream(${name}) - do not edit.
+${read_line}
+hierarchy -check -top ${A_TOP_MODULE}
+proc
+opt -fast
+clean
+write_json \"${out}/${name}_rtl.json\"
+show -format dot -width -prefix ${name}_schematic ${A_TOP_MODULE}
+")
+  set(schem_cmds COMMAND ${env} "${FPGA_YOSYS_EXECUTABLE}" -q -s "${out}/schematic.ys")
+  set(schem_outs "${dot}")
+  if(FPGA_DOT_EXECUTABLE)
+    list(APPEND schem_cmds COMMAND "${FPGA_DOT_EXECUTABLE}" -Tsvg "${dot}" -o "${out}/${name}_schematic.svg")
+    list(APPEND schem_outs "${out}/${name}_schematic.svg")
+  endif()
+  if(FPGA_NETLISTSVG_EXECUTABLE)
+    list(APPEND schem_cmds COMMAND "${FPGA_NETLISTSVG_EXECUTABLE}" "${out}/${name}_rtl.json"
+         -o "${out}/${name}_netlist.svg")
+    list(APPEND schem_outs "${out}/${name}_netlist.svg")
+  endif()
+  add_custom_command(OUTPUT ${schem_outs} BYPRODUCTS "${out}/${name}_rtl.json" ${schem_cmds}
+    DEPENDS ${C_SOURCES} ${hdrs} "${out}/schematic.ys"
+    WORKING_DIRECTORY "${out}"  # show -prefix takes no quotes -> relative, space-free path
+    COMMENT "[schematic] ${name}: ${dot}" VERBATIM)
+  add_custom_target(${name}_schematic DEPENDS ${schem_outs})
+
+  # --- constraints: nextpnr takes one XDC; merge several at configure time ------
+  list(LENGTH xdcs nx)
+  if(nx EQUAL 1)
+    set(xdc "${xdcs}")
+  else()
+    set(merged "")
+    foreach(x IN LISTS xdcs)
+      file(READ "${x}" c)
+      string(APPEND merged "# --- ${x}\n${c}\n")
+    endforeach()
+    set(xdc "${out}/${name}_merged.xdc")
+    # file(WRITE), not CONFIGURE (no ${}/@@ substitution); rewrite only on change (no rebuilds).
+    set(old "")
+    if(EXISTS "${xdc}")
+      file(READ "${xdc}" old)
+    endif()
+    if(NOT old STREQUAL merged)
+      file(WRITE "${xdc}" "${merged}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${xdcs})
+  endif()
+
+  # --- place & route, bitstream, report, flash ---------------------------------
+  set(fasm "${out}/${name}.fasm")
+  set(rpt "${out}/${name}_report.json")
+  set(md "${out}/${name}_report.md")
+  set(bit "${out}/${name}.bit")
+  set(report_cmd "${CMAKE_COMMAND}" -DREPORT=${rpt} -DSTAT=${stat} -DOUT=${md} -DNAME=${name}
+      -DPART=${part} -P "${_FPGA_CMAKE_DIR}/scripts/report.cmake")
+  if(FPGA_BITSTREAM_SUPPORTED)
+    fpga_require_tools(NEXTPNR_XILINX FASM2FRAMES XC7FRAMES2BIT)
+    _fpga_check_nextpnr_cli()
+  endif()
+  set(bit_ok TRUE)
+  if(NOT FPGA_BITSTREAM_SUPPORTED)
+    fpga_host_platform(host)
+    set(why "Bitstream generation is not available on ${host} (no openXC7 package; see the "
+            "platform matrix in docs/architecture.md). Simulation and synthesis still work.")
+    set(bit_ok FALSE)
+  elseif(NOT EXISTS "${FPGA_PRJXRAY_DB_DIR}/${FPGA_BOARD_FAMILY}")
+    set(why "prjxray-db for '${FPGA_BOARD_FAMILY}' not found (FPGA_PRJXRAY_DB_DIR="
+            "'${FPGA_PRJXRAY_DB_DIR}'). Use the managed openXC7 bundle or set PRJXRAY_DB_DIR.")
+    set(bit_ok FALSE)
+  endif()
+  if(NOT bit_ok)
+    string(JOIN "" why ${why})
+    foreach(t pnr bitstream report flash flash_persist)
+      _fpga_failing_target(${name}_${t} "${why}")
+    endforeach()
+  else()
+    set(timing_flag --timing-allow-fail)
+    if(A_STRICT_TIMING)
+      set(timing_flag "")
+    endif()
+    set(db "${FPGA_PRJXRAY_DB_DIR}/${FPGA_BOARD_FAMILY}")
+    add_custom_command(OUTPUT "${fasm}" "${rpt}" BYPRODUCTS "${md}" "${out}/pnr.log"
+      COMMAND ${env} "${FPGA_NEXTPNR_XILINX_EXECUTABLE}" --device ${part} --json "${json}"
+              -o "xdc=${xdc}" -o "fasm=${fasm}" --report "${rpt}" --freq ${freq}
+              ${timing_flag} --quiet -l "${out}/pnr.log" ${A_NEXTPNR_ARGS}
+      COMMAND ${report_cmd}
+      DEPENDS "${json}" "${xdc}"
+      COMMENT "[pnr] ${name}: nextpnr-xilinx ${part} @ ${freq} MHz (log: ${out}/pnr.log)" VERBATIM)
+    add_custom_target(${name}_pnr DEPENDS "${fasm}" "${rpt}")
+    add_dependencies(${name}_pnr ${name}_synth)
+
+    add_custom_command(OUTPUT "${bit}" BYPRODUCTS "${out}/${name}.frames"
+      COMMAND ${env} "${FPGA_FASM2FRAMES_EXECUTABLE}" --part ${part} --db-root "${db}"
+              "${fasm}" "${out}/${name}.frames"
+      COMMAND ${env} "${FPGA_XC7FRAMES2BIT_EXECUTABLE}" --part_file "${db}/${part}/part.yaml"
+              --part_name ${part} --frm_file "${out}/${name}.frames" --output_file "${bit}"
+      COMMAND "${CMAKE_COMMAND}" -DBIT=${bit} -P "${_FPGA_CMAKE_DIR}/scripts/check_bitstream.cmake"
+      DEPENDS "${fasm}"
+      COMMENT "[bitstream] ${name}: ${bit}" VERBATIM)
+    add_custom_target(${name}_bitstream DEPENDS "${bit}")
+    add_dependencies(${name}_bitstream ${name}_pnr)
+
+    add_custom_target(${name}_report COMMAND ${report_cmd} VERBATIM)
+    add_dependencies(${name}_report ${name}_pnr)
+
+    if(FPGA_OPENFPGALOADER_EXECUTABLE)
+      set(loader ${env} "${FPGA_OPENFPGALOADER_EXECUTABLE}" -b ${FPGA_BOARD_OPENFPGALOADER_BOARD})
+      add_custom_target(${name}_flash COMMAND ${loader} "${bit}" USES_TERMINAL VERBATIM
+        COMMENT "[flash] ${name}: programming ${FPGA_BOARD_NAME} (SRAM, lost on power-off)")
+      add_custom_target(${name}_flash_persist COMMAND ${loader} -f "${bit}" USES_TERMINAL VERBATIM
+        COMMENT "[flash] ${name}: writing SPI flash of ${FPGA_BOARD_NAME} (persistent)")
+      add_dependencies(${name}_flash ${name}_bitstream)
+      add_dependencies(${name}_flash_persist ${name}_bitstream)
+    else()
+      foreach(t flash flash_persist)
+        _fpga_failing_target(${name}_${t} "openFPGALoader not found (run scripts/bootstrap).")
+      endforeach()
+    endif()
+  endif()
+
+  foreach(t synth schematic pnr bitstream report flash flash_persist)
+    set_property(TARGET ${name}_${t} PROPERTY FPGA_KIND BITSTREAM)
+  endforeach()
+  if(FPGA_AGGREGATE_TARGETS AND NOT A_NO_AGGREGATE)
+    foreach(t synth schematic pnr bitstream report)
+      _fpga_add_to_aggregate(${t} ${name}_${t})
+    endforeach()
+    if(NOT TARGET flash)
+      set(ft "${FPGA_DEFAULT_FLASH_TARGET}")
+      if(NOT ft)
+        set(ft ${name})
+      endif()
+      add_custom_target(flash)
+      set_property(TARGET flash PROPERTY FPGA_KIND AGGREGATE)
+      add_dependencies(flash ${ft}_flash)
+      # (DEFER evaluates its arguments later, in another scope -> pass the name via a property)
+      set_property(GLOBAL PROPERTY _FPGA_FLASH_TARGET "${ft}")
+      cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _fpga_check_flash_target)
+    endif()
+  endif()
+
+  if(NOT A_NO_TEST)
+    set(tests synth)
+    if(bit_ok)   # no bitstream test where the back end is unavailable (it could only fail)
+      list(APPEND tests bitstream)
+    endif()
+    foreach(t IN LISTS tests)
+      add_test(NAME ${t}.${name}
+        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+                --target ${name}_${t})
+      set_tests_properties(${t}.${name} PROPERTIES LABELS ${t} RESOURCE_LOCK fpga_build_tree
+        TIMEOUT 900)
+    endforeach()
+  endif()
+endfunction()
+
+function(_fpga_check_flash_target)
+  get_property(name GLOBAL PROPERTY _FPGA_FLASH_TARGET)
+  if(NOT TARGET ${name}_flash)
+    message(FATAL_ERROR "[fpga] FPGA_DEFAULT_FLASH_TARGET='${name}' is not an add_fpga_bitstream() name.")
   endif()
 endfunction()

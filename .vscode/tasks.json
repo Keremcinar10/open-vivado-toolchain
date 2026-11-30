@@ -276,7 +276,7 @@
     {
       "id": "fpgaTarget",
       "type": "promptString",
-      "description": "Target: <design>_sim | _wave | _synth | _schematic | _pnr | _bitstream | _report | _flash | _flash_persist",
+      "description": "Target: <design>_sim | _wave | _lint | _synth | _schematic | _pnr | _bitstream | _report | _flash | _flash_persist",
       "default": "counter_basys3_counter_top_wave"
     }
   ]

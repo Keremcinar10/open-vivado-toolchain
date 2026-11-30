@@ -8,7 +8,7 @@ endif()
 
 project(open_vivado_toolchain VERSION 0.1.0 LANGUAGES NONE)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-include(toolchain-fpga)   # no-op if already loaded as CMAKE_TOOLCHAIN_FILE
+include(FPGATargets)     # also loads toolchain-fpga (no-op if it was the CMAKE_TOOLCHAIN_FILE)
 enable_testing()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")

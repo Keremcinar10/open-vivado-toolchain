@@ -29,7 +29,7 @@ elseif(ext STREQUAL ".sv" OR ext STREQUAL ".v")
   endif()
   get_filename_component(dir "${FILE}" DIRECTORY)
   execute_process(
-    COMMAND "${IVL}" -g2012 -t null -y "${dir}" -y "${dir}/../rtl" "${FILE}"
+    COMMAND "${IVL}" -g2012 -t null -Y .sv -Y .v -y "${dir}" -y "${dir}/../rtl" "${FILE}"
     RESULT_VARIABLE rc OUTPUT_VARIABLE o ERROR_VARIABLE o)
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "${o}")

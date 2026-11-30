@@ -170,10 +170,26 @@ This is why the minimum CMake version is **3.25**.
 - The framework **generates a wrapper top** `fpga_sim_wrapper` that instantiates the testbench
   and does `$dumpfile`/`$dumpvars`. Testbenches therefore **should not** call `$dumpfile`
   themselves. Same mechanism works for Icarus and Verilator.
-- Testbenches are **self-checking**: print `TEST PASSED` and `$finish` on success; on failure
-  call `$fatal(1, "...")` (or `$error` + `$finish`). CTest uses the exit code **and**
-  `PASS_REGULAR_EXPRESSION "TEST PASSED"` / `FAIL_REGULAR_EXPRESSION "FATAL|ERROR|FAILED"`
-  because exit-code behavior of `$fatal` differs across simulator versions.
+- Testbenches should be **self-checking**: print `TEST PASSED` and `$finish` on success, and
+  `TEST FAILED ...` / `$error` / `$fatal` on failure.
+- PASS/FAIL is decided by `cmake/scripts/run_sim.cmake`, because exit codes differ across
+  simulators. A run FAILS on any of:
+  - a non-zero exit code or a timeout;
+  - output matching `FAIL_REGEX` (default: lines starting with `FATAL`/`ERROR`/`%Error`/`%Fatal`,
+    or containing `TEST FAILED`);
+  - `PASS_REGEX` given but not matched.
+
+  `PASS_REGEX` is **optional**, so student testbenches without a pass message still work.
+- `<n>_sim` always re-runs; compilation (`.vvp`) is incremental (sources + `.vh/.svh` in include
+  dirs). The simulation runs in `build/.../<n>/` unless `WORKING_DIRECTORY` is given (relevant for
+  `$readmemh`). The log is `<n>_sim.log`; the waveform is kept on failure.
+- `<n>_wave` runs the simulation and then opens the wave, even if it failed (for debugging).
+  Viewer: `FPGA_WAVE_VIEWER` AUTO → VSCODE (`code -r`) > SURFER > GTKWAVE (started detached).
+- Targets per sim: `<n>_image` (compile), `<n>_sim`, `<n>_wave`. `NO_AGGREGATE` keeps a sim out of
+  `sim`/`wave` (used for expected-failure sims). `FPGA_DEFAULT_WAVE_TARGET` (cache) is validated at the end
+  of configure via `cmake_language(DEFER)`. ARGS elements must not contain `|`.
+- CTest `sim.<n>` = `cmake --build build --target <n>_sim`. It uses `RESOURCE_LOCK fpga_build_tree`
+  so that parallel ctest never runs two ninja processes on the same build tree.
 - Waveform format: **FST** by default (`FPGA_WAVE_FORMAT=FST|VCD`).
 
 ## 4. Public CMake API (`cmake/FPGATargets.cmake`)

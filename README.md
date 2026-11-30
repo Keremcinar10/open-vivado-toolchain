@@ -29,6 +29,7 @@ cmake --preset default
 # 3. Build
 cmake --build --preset default --target sim        # run all simulations (self-checking testbenches)
 cmake --build --preset default --target wave       # run a simulation and open its waveform
+cmake --build --preset default --target lint       # Verilator lint of every design and testbench
 cmake --build --preset default --target bitstream  # synth -> place & route -> .bit (+ report)
 cmake --build --preset default --target flash      # program the Basys 3 (SRAM)
 
@@ -107,12 +108,13 @@ Two things differ from a clone:
 | Target | What it does |
 |---|---|
 | `<n>_sim` / `<n>_wave` | Run the simulation (Icarus by default) and write `<n>.fst`. `_wave` also opens it. |
+| `<n>_lint` | `verilator --lint-only` (no C++ compiler needed). Warnings fail the build. |
 | `<n>_synth` / `<n>_schematic` | Yosys synthesis / RTL schematic (`.dot`). |
 | `<n>_pnr` / `<n>_report` | nextpnr-xilinx place & route / utilization and Fmax table. |
 | `<n>_bitstream` | Writes `<n>.bit` and checks it. |
 | `<n>_flash` / `<n>_flash_persist` | Program the board via openFPGALoader: SRAM / SPI flash. |
 
-The aggregate targets `sim`, `synth`, `schematic`, `pnr`, `bitstream` and `report` run every
+The aggregate targets `sim`, `lint`, `synth`, `schematic`, `pnr`, `bitstream` and `report` run every
 design. `wave` and `flash` run the first one declared (override with `-DFPGA_DEFAULT_WAVE_TARGET=<n>` /
 `-DFPGA_DEFAULT_FLASH_TARGET=<n>`). Outputs go to `build/<dir>/<name>/`.
 
@@ -126,7 +128,7 @@ Open the repository folder and install the recommended extensions when asked
 Graphviz Interactive Preview.
 
 - **Tasks** (`Terminal → Run Task…`, all prefixed `FPGA:`): Bootstrap toolchain, Doctor, Configure,
-  Simulate, Simulate + waveform, Synthesize, Schematic, Bitstream, Report, Flash, Build target…,
+  Simulate, Simulate + waveform, Lint, Synthesize, Schematic, Bitstream, Report, Flash, Build target…,
   Run tests. `Ctrl+Shift+B` runs Bitstream; `Run Test Task` runs Simulate.
 - Compile errors from Icarus, Yosys and Verilator show up in the **Problems** panel.
 - `.fst` / `.vcd` files open in **Surfer** (`workbench.editorAssociations`). The `wave` targets
@@ -195,6 +197,9 @@ Linux it also runs the testbenches with Verilator.
 - `FPGA_TOOLCHAIN_ARCHIVE_DIR`: install from pre-downloaded archives (offline labs).
   `FPGA_KEEP_DOWNLOADS=ON` keeps the archives in `.toolchain/downloads/` (CI caches them).
 - `FPGA_WAVE_VIEWER=AUTO|VSCODE|SURFER|GTKWAVE|NONE`, `FPGA_WAVE_FORMAT=FST|VCD`.
+- `FPGA_LINT_ARGS` (designs, default `-Wall`) / `FPGA_LINT_TB_ARGS` (testbenches, default `-Wall`
+  without the testbench-style warnings PROCASSINIT, BLKSEQ, UNUSEDSIGNAL): Verilator lint flags.
+  `NO_LINT` on a design or simulation skips its `<n>_lint`.
 - `-DFPGA_TEST_VERILATOR=ON`: also run the testbenches with Verilator. Only this optional test
   needs a C++ compiler and make on PATH; the normal flow does not.
 

@@ -16,6 +16,7 @@ _fpga_quick_test(report    test_report_bit.cmake)
 _fpga_quick_test(xdc       test_xdc.cmake)
 _fpga_quick_test(vscode    test_vscode.cmake)
 _fpga_quick_test(ci        test_ci.cmake)
+_fpga_quick_test(lint      test_lint.cmake "-DNINJA=${CMAKE_MAKE_PROGRAM}")
 
 add_subdirectory(smoke)
 

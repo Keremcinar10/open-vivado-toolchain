@@ -106,6 +106,25 @@
       ]
     },
     {
+      "label": "FPGA: Lint",
+      "detail": "Verilator --lint-only of every design and testbench (target lint)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "lint"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": [
+        {
+          "owner": "fpga-verilator",
+          "source": "verilator",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^%(Error|Warning)(?:-[A-Z0-9_]+)?: (.+?):(\\d+):(\\d+):\\s+(.*)$",
+            "severity": 1, "file": 2, "line": 3, "column": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
       "label": "FPGA: Synthesize",
       "detail": "Yosys synthesis of every design (target synth)",
       "type": "process",

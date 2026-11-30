@@ -2,15 +2,15 @@
 #   add_verilog_library(<name> SOURCES ... [INCLUDE_DIRS ...] [DEFINES N[=V] ...] [LINK libs...])
 #   add_verilog_simulation(<name> TOP_MODULE <tb> TESTBENCH <files...> [SOURCES ...] [LINK ...]
 #       [SIMULATOR ICARUS|VERILATOR] [DEFINES ...] [INCLUDE_DIRS ...] [ARGS <plusargs...>]
-#       [PASS_REGEX <re>] [TIMEOUT <s>] [WORKING_DIRECTORY <dir>] [NO_TEST] [NO_AGGREGATE])
-#     -> <name>_image (compile), <name>_sim (always re-runs), <name>_wave; CTest sim.<name>
+#       [PASS_REGEX <re>] [TIMEOUT <s>] [WORKING_DIRECTORY <dir>] [NO_TEST] [NO_AGGREGATE] [NO_LINT])
+#     -> <name>_image (compile), <name>_sim (always re-runs), <name>_wave, <name>_lint; CTest sim./lint.
 #   add_fpga_bitstream(<name> BOARD basys3 TOP_MODULE <top> CONSTRAINTS <xdc...> [SOURCES ...]
 #       [LINK ...] [PART] [FREQ_MHZ] [DEFINES] [INCLUDE_DIRS] [YOSYS_ARGS] [NEXTPNR_ARGS]
-#       [STRICT_TIMING] [NO_TEST] [NO_AGGREGATE])
-#     -> <name>_synth _schematic _pnr _bitstream _report _flash _flash_persist; CTest synth./bitstream.
-# Aggregates: sim synth schematic pnr bitstream report; wave/flash = FPGA_DEFAULT_{WAVE,FLASH}_TARGET.
-# Outputs in ${CMAKE_CURRENT_BINARY_DIR}/<name>/. All tools run via fpga_env_command().
-# Full option/behaviour reference: docs/architecture.md §3-§4.
+#       [STRICT_TIMING] [NO_TEST] [NO_AGGREGATE] [NO_LINT])
+#     -> <name>_synth _schematic _pnr _bitstream _report _flash _flash_persist _lint; CTest synth./bitstream./lint.
+# Aggregates: sim lint synth schematic pnr bitstream report; wave/flash = FPGA_DEFAULT_{WAVE,FLASH}_TARGET.
+# Lint = Verilator --lint-only (FPGA_LINT_ARGS / FPGA_LINT_TB_ARGS). Outputs in ${CMAKE_CURRENT_BINARY_DIR}/<name>/.
+# All tools run via fpga_env_command(). Full option/behaviour reference: docs/architecture.md §3-§4.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/toolchain-fpga.cmake")
 set(_FPGA_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -25,6 +25,10 @@ set_property(CACHE FPGA_WAVE_VIEWER PROPERTY STRINGS AUTO VSCODE SURFER GTKWAVE 
 option(FPGA_AGGREGATE_TARGETS "Create aggregate targets (sim, wave, synth, ...)" ON)
 set(FPGA_DEFAULT_WAVE_TARGET "" CACHE STRING "Simulation opened by the 'wave' target (default: first)")
 set(FPGA_DEFAULT_FLASH_TARGET "" CACHE STRING "Bitstream programmed by 'flash' (default: first)")
+set(FPGA_LINT_ARGS "-Wall" CACHE STRING
+  "Verilator lint flags for add_fpga_bitstream designs (<name>_lint); warnings are fatal")
+set(FPGA_LINT_TB_ARGS "-Wall -Wno-PROCASSINIT -Wno-BLKSEQ -Wno-UNUSEDSIGNAL" CACHE STRING
+  "Verilator lint flags for add_verilog_simulation testbenches (<name>_lint); warnings are fatal")
 
 function(_fpga_check_wave_target)
   get_property(name GLOBAL PROPERTY _FPGA_WAVE_TARGET)
@@ -147,6 +151,65 @@ function(_fpga_wave_viewer out_kind out_exe)
   set(${out_exe} "${exe}" PARENT_SCOPE)
 endfunction()
 
+# <name>_lint: `verilator --lint-only` over the collected sources (needs no C++ compiler).
+# Stamp-based, so an unchanged design is not linted again. TB = testbench flags
+# (FPGA_LINT_TB_ARGS, --timing, default timescale), else FPGA_LINT_ARGS + -DSYNTHESIS.
+# Without Verilator the target only explains why it fails, and no CTest lint.<name> is added.
+function(_fpga_add_lint name)
+  cmake_parse_arguments(PARSE_ARGV 1 L "TB;NO_TEST;NO_AGGREGATE" "TOP;OUT"
+    "SOURCES;INCS;DEFS;DEPENDS")
+  if(TARGET ${name}_lint)
+    message(WARNING "[fpga] '${name}' names both a simulation and a bitstream; only the first "
+      "gets ${name}_lint.")
+    return()
+  endif()
+  if(L_TB)
+    set(flags_str "${FPGA_LINT_TB_ARGS}")
+    # --timescale only applies to modules without one (RTL next to a TB with `timescale).
+    set(flags --timing --timescale 1ns/1ps)
+  else()
+    set(flags_str "${FPGA_LINT_ARGS}")
+    set(flags -DSYNTHESIS)
+  endif()
+  string(REPLACE ";" " " flags_str "${flags_str}")
+  separate_arguments(user_flags UNIX_COMMAND "${flags_str}")
+  list(APPEND flags ${user_flags})
+  foreach(i IN LISTS L_INCS)
+    list(APPEND flags "-I${i}")
+  endforeach()
+  foreach(d IN LISTS L_DEFS)
+    list(APPEND flags "-D${d}")
+  endforeach()
+
+  if(NOT FPGA_VERILATOR_EXECUTABLE)
+    set(why "Verilator was not found, so ${name}_lint cannot run.")
+    string(APPEND why " Run scripts/bootstrap or pass -DFPGA_VERILATOR_EXECUTABLE=<path>.")
+    _fpga_failing_target(${name}_lint "${why}")
+    set(L_NO_TEST TRUE)
+  else()
+    fpga_env_command(env)
+    set(stamp "${L_OUT}/${name}_lint.stamp")
+    add_custom_command(OUTPUT "${stamp}"
+      COMMAND ${env} "${FPGA_VERILATOR_EXECUTABLE}" --lint-only ${flags}
+              --top-module ${L_TOP} ${L_SOURCES}
+      COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+      DEPENDS ${L_SOURCES} ${L_DEPENDS}
+      COMMENT "[lint] ${name} (Verilator --lint-only)" VERBATIM)
+    add_custom_target(${name}_lint DEPENDS "${stamp}")
+  endif()
+  set_property(TARGET ${name}_lint PROPERTY FPGA_KIND LINT)
+  if(NOT L_NO_AGGREGATE)
+    _fpga_add_to_aggregate(lint ${name}_lint)
+  endif()
+  if(NOT L_NO_TEST)
+    add_test(NAME lint.${name}
+      COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+              --target ${name}_lint)
+    set_tests_properties(lint.${name} PROPERTIES LABELS lint RESOURCE_LOCK fpga_build_tree
+      TIMEOUT 120)
+  endif()
+endfunction()
+
 # ---------------------------------------------------------------- public API
 function(add_verilog_library name)
   cmake_parse_arguments(PARSE_ARGV 1 A "" "" "SOURCES;INCLUDE_DIRS;DEFINES;LINK")
@@ -164,7 +227,7 @@ function(add_verilog_library name)
 endfunction()
 
 function(add_verilog_simulation name)
-  cmake_parse_arguments(PARSE_ARGV 1 A "NO_TEST;NO_AGGREGATE"
+  cmake_parse_arguments(PARSE_ARGV 1 A "NO_TEST;NO_AGGREGATE;NO_LINT"
     "TOP_MODULE;SIMULATOR;PASS_REGEX;TIMEOUT;WORKING_DIRECTORY"
     "TESTBENCH;SOURCES;LINK;DEFINES;INCLUDE_DIRS;ARGS")
   if(A_UNPARSED_ARGUMENTS)
@@ -276,6 +339,16 @@ function(add_verilog_simulation name)
   add_dependencies(${name}_wave ${name}_image)
   set_target_properties(${name}_image ${name}_sim ${name}_wave PROPERTIES FPGA_KIND SIMULATION)
   set_target_properties(${name}_sim PROPERTIES FPGA_WAVE_FILE "${wave}")
+  if(NOT A_NO_LINT)
+    set(lint_opts "")
+    foreach(o NO_TEST NO_AGGREGATE)
+      if(A_${o})
+        list(APPEND lint_opts ${o})
+      endif()
+    endforeach()
+    _fpga_add_lint(${name} TB ${lint_opts} TOP fpga_sim_wrapper OUT "${out}"
+      SOURCES ${C_SOURCES} "${wrapper}" INCS ${C_INCS} DEFS ${C_DEFS} DEPENDS ${hdrs})
+  endif()
 
   if(FPGA_AGGREGATE_TARGETS AND NOT A_NO_AGGREGATE)
     _fpga_add_to_aggregate(sim ${name}_sim)
@@ -359,7 +432,7 @@ function(_fpga_check_nextpnr_cli)
 endfunction()
 
 function(add_fpga_bitstream name)
-  cmake_parse_arguments(PARSE_ARGV 1 A "STRICT_TIMING;NO_TEST;NO_AGGREGATE"
+  cmake_parse_arguments(PARSE_ARGV 1 A "STRICT_TIMING;NO_TEST;NO_AGGREGATE;NO_LINT"
     "BOARD;TOP_MODULE;PART;FREQ_MHZ"
     "SOURCES;LINK;CONSTRAINTS;DEFINES;INCLUDE_DIRS;YOSYS_ARGS;NEXTPNR_ARGS")
   if(A_UNPARSED_ARGUMENTS)
@@ -540,6 +613,16 @@ show -format dot -width -prefix ${name}_schematic ${A_TOP_MODULE}
   foreach(t synth schematic pnr bitstream report flash flash_persist)
     set_property(TARGET ${name}_${t} PROPERTY FPGA_KIND BITSTREAM)
   endforeach()
+  if(NOT A_NO_LINT)
+    set(lint_opts "")
+    foreach(o NO_TEST NO_AGGREGATE)
+      if(A_${o})
+        list(APPEND lint_opts ${o})
+      endif()
+    endforeach()
+    _fpga_add_lint(${name} ${lint_opts} TOP ${A_TOP_MODULE} OUT "${out}"
+      SOURCES ${C_SOURCES} INCS ${C_INCS} DEFS ${C_DEFS} DEPENDS ${hdrs})
+  endif()
   if(FPGA_AGGREGATE_TARGETS AND NOT A_NO_AGGREGATE)
     foreach(t synth schematic pnr bitstream report)
       _fpga_add_to_aggregate(${t} ${name}_${t})

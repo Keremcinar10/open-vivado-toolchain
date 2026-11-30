@@ -12,7 +12,7 @@ macro(fail msg)
   math(EXPR fails "${fails}+1")
 endmacro()
 
-set(aggregates sim wave synth schematic pnr bitstream report flash)
+set(aggregates sim wave lint synth schematic pnr bitstream report flash)
 set(viewtypes surfer.waveformViewer vaporview.waveformViewer)
 set(extensions ms-vscode.cmake-tools mshr-h.veriloghdl surfer-project.surfer
                lramseyer.vaporview tintinweb.graphviz-interactive-preview)

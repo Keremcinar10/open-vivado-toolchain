@@ -142,6 +142,11 @@ vvp -n <o>/<n>.vvp -fst                  # via cmake -P run_sim.cmake; writes <o
 # Simulation (Verilator, opt-in, needs host C++ compiler + make → not zero-setup on Windows)
 verilator --binary --timing --trace-fst -Wall -Wno-fatal --top-module fpga_sim_wrapper ...
 
+# Lint (<n>_lint; stamp file <o>/<n>_lint.stamp, so an unchanged design is not re-linted).
+# No C++ compiler needed; warnings are fatal. Needs VERILATOR_ROOT (set by fpga_compute_env).
+verilator --lint-only -DSYNTHESIS <FPGA_LINT_ARGS> -I.. -D.. --top-module <top> <srcs>        # bitstream
+verilator --lint-only --timing --timescale 1ns/1ps <FPGA_LINT_TB_ARGS> -I.. -D..           --top-module fpga_sim_wrapper <srcs> <tb> <o>/fpga_sim_wrapper.sv                   # simulation
+
 # Synthesis: yosys -q -l <o>/synth.log -s <o>/synth.ys   (script generated with file(CONFIGURE))
 read_verilog -sv -D.. -I.. "<srcs>"; hierarchy -check -top <top>   # -D/-I unquoted: yosys reads a
 #   quoted token as a FILE name, so defines/include dirs must not contain spaces or quotes (FATAL)
@@ -211,7 +216,7 @@ add_verilog_simulation(<name>
     [DEFINES ...] [INCLUDE_DIRS ...] [ARGS <plusargs...>]
     [PASS_REGEX <re>] [TIMEOUT <s>]   # default 300 s
     [WORKING_DIRECTORY <dir>]         # default build/.../<name>/ ($readmemh paths!)
-    [NO_TEST] [NO_AGGREGATE])
+    [NO_TEST] [NO_AGGREGATE] [NO_LINT])
 
 add_fpga_bitstream(<name>
     BOARD basys3                      # loads cmake/boards/basys3.cmake (part, cable, clock)
@@ -221,12 +226,15 @@ add_fpga_bitstream(<name>
     [PART <override>] [FREQ_MHZ <n>]  # default: board clock (100 MHz)
     [YOSYS_ARGS ...] [NEXTPNR_ARGS ...]
     [STRICT_TIMING]                   # fail P&R on timing violations (default: warn, like Vivado)
-    [NO_TEST] [NO_AGGREGATE])
+    [NO_TEST] [NO_AGGREGATE] [NO_LINT])
 ```
 
 Cache options: `FPGA_DEFAULT_SIMULATOR`, `FPGA_WAVE_FORMAT` (FST|VCD), `FPGA_WAVE_VIEWER`
 (AUTO|VSCODE|SURFER|GTKWAVE|NONE), `FPGA_AGGREGATE_TARGETS`, `FPGA_DEFAULT_WAVE_TARGET`,
-`FPGA_DEFAULT_FLASH_TARGET`, plus the toolchain options in §2.3.
+`FPGA_DEFAULT_FLASH_TARGET`, `FPGA_LINT_ARGS` (default `-Wall`), `FPGA_LINT_TB_ARGS` (default
+`-Wall -Wno-PROCASSINIT -Wno-BLKSEQ -Wno-UNUSEDSIGNAL`: testbench idioms such as `logic clk = 0;`
+plus `always #5 clk = ~clk;`), plus the toolchain options in §2.3. Both lint options may be
+space- or `;`-separated; a flag that itself contains spaces must be quoted.
 
 Libraries are `INTERFACE` targets carrying properties `FPGA_SOURCES`, `FPGA_INCLUDE_DIRS`,
 `FPGA_DEFINES`, `FPGA_LINK`; consumers flatten them transitively (dedupe, keep order).
@@ -238,6 +246,7 @@ Generated targets (per `<name>`) and aggregate targets:
 | `<name>_image`         | compile only (`.vvp` / Verilator binary), incremental    | –           |
 | `<name>_sim`           | compile + run simulation → `<b>/<name>/<name>.fst`        | `sim`       |
 | `<name>_wave`          | run sim, then open the waveform (even on failure)         | `wave`      |
+| `<name>_lint`          | Verilator `--lint-only` (sims: TB + RTL; bitstreams: RTL) | `lint`      |
 | `<name>_synth`         | Yosys → netlist JSON + `stat` utilization                 | `synth`     |
 | `<name>_schematic`     | RTL `.dot` (+ `.svg` if netlistsvg/graphviz available)    | `schematic` |
 | `<name>_pnr`           | nextpnr-xilinx → `.fasm` + `report.json`                  | `pnr`       |
@@ -247,7 +256,10 @@ Generated targets (per `<name>`) and aggregate targets:
 | `<name>_flash_persist` | write SPI flash                                           | –           |
 
 Simulations are also registered as CTest tests (label `sim`); synth/bitstream builds get CTest
-tests with labels `synth` / `bitstream`. Aggregate `flash` programs `FPGA_DEFAULT_FLASH_TARGET`
+tests with labels `synth` / `bitstream`; lint targets get `lint.<name>` (label `lint`). Without
+Verilator, `<name>_lint` is a target that prints why it fails and no lint test is registered, so
+SYSTEM installs without Verilator still configure. If a simulation and a bitstream share a name,
+only the first gets `<name>_lint` (with a warning). Aggregate `flash` programs `FPGA_DEFAULT_FLASH_TARGET`
 (default: the first `add_fpga_bitstream` declared). Every output stays inside the build tree.
 
 Naming conventions in CMake code: public functions `add_verilog_*` / `add_fpga_*`; internal
@@ -272,8 +284,8 @@ never leak variables into the caller's scope.
     `${workspaceFolder}` expansion, and on Windows the suite's executables also need `lib/` on
     PATH. The README tells users to set PATH (or the user setting) themselves.
   - `.toolchain/` and `build*/` are excluded from search and file watching.
-- `tasks.json`: 12 `FPGA: …` process tasks that only call `cmake` / `ctest` (Bootstrap, Doctor,
-  Configure, Simulate, Simulate + waveform, Synthesize, Schematic, Bitstream, Report, Flash,
+- `tasks.json`: 13 `FPGA: …` process tasks that only call `cmake` / `ctest` (Bootstrap, Doctor,
+  Configure, Simulate, Simulate + waveform, Lint, Synthesize, Schematic, Bitstream, Report, Flash,
   Build target… with a prompt, Run tests). Build tasks depend on `FPGA: Configure`. Inline problem
   matchers: HDL errors (`file:line: error:` / `ERROR:` / `syntax error` from Icarus and Yosys),
   HDL warnings (`warning:` / `Warning:` / `sorry:`), Verilator `%Error|%Warning[-CODE]: file:line:col:`.
@@ -345,7 +357,7 @@ tests/                        CTest: quick (no toolchain) unit tests, smoke e2e,
   in §2.2 that support it. Bitstream test = build succeeds and the `.bit` file is non-empty with
   a valid Xilinx sync word (`0xAA995566`) — checked by a `cmake -P` script.
 - CI (`.github/workflows/ci.yml`) runs on `ubuntu-24.04`, `macos-latest` (Apple Silicon; the
-  `macos-14` image was retired) and `windows-latest`: bootstrap → `cmake --preset ci` →
+  `macos-14` image was retired) and `windows-latest` (the `lint` label runs on all three): bootstrap → `cmake --preset ci` →
   `ctest --preset ci` → uploads `.bit` + `*_report.md` (and logs on failure).
   - It caches `.toolchain/downloads` (archives, ~0.8 GB per OS), keyed on OS + arch + the hash of
     `cmake/FPGAToolchainVersions.cmake`. The extracted trees (~3.7 GB per OS) would exceed
@@ -388,7 +400,7 @@ Resolved in step 3:
 - The suite's `verilator_bin` has its build-time root baked in (`/yosyshq/share/verilator` on
   Windows). `fpga_compute_env()` sets `VERILATOR_ROOT` to the bundled `share/verilator` when the
   managed Verilator is used. With it, `verilator --lint-only` works on Windows without a C++
-  compiler (a possible future `<n>_lint` target).
+  compiler; step 4a builds the `<n>_lint` targets on this.
 - Icarus cannot index a constant array with two variables (`LIT[s][d]` asserts at run time);
   use a flat vector (`LIT[s*16 + d]`). A `case` of constant part-selects inside `always_comb`
   gives "sorry: constant selects" notes; an indexed part-select (`v[{i, 2'b00} +: 4]`) does not.

@@ -22,14 +22,8 @@ module seg7_mux #(
     else if (tick) digit <= digit + 2'd1;
   end
 
-  always_comb begin
-    case (digit)
-      2'd0:    nibble = value[3:0];
-      2'd1:    nibble = value[7:4];
-      2'd2:    nibble = value[11:8];
-      default: nibble = value[15:12];
-    endcase
-  end
+  // Indexed part-select (a case with constant selects makes Icarus print "sorry" notes).
+  assign nibble = value[{digit, 2'b00} +: 4];
 
   assign an_n = ~(4'b0001 << digit);
 

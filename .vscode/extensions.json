@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "ms-vscode.cmake-tools",
+    "mshr-h.veriloghdl",
+    "surfer-project.surfer",
+    "lramseyer.vaporview",
+    "tintinweb.graphviz-interactive-preview"
+  ]
+}

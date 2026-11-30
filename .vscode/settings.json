@@ -1,0 +1,24 @@
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": false,
+
+  "workbench.editorAssociations": {
+    "*.fst": "surfer.waveformViewer",
+    "*.vcd": "surfer.waveformViewer",
+    "*.ghw": "surfer.waveformViewer"
+  },
+
+  "verilog.linting.linter": "iverilog",
+  "verilog.linting.iverilog.arguments": "-g2012 -Wall -i",
+
+  "files.watcherExclude": {
+    "**/.toolchain/**": true,
+    "**/build/**": true,
+    "**/build-*/**": true
+  },
+  "search.exclude": {
+    "**/.toolchain": true,
+    "**/build": true,
+    "**/build-*": true
+  }
+}

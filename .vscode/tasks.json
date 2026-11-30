@@ -1,0 +1,264 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "FPGA: Bootstrap toolchain",
+      "detail": "Download OSS CAD Suite, openXC7 and Ninja into .toolchain/ (once), then run doctor",
+      "type": "process",
+      "command": "cmake",
+      "args": ["-P", "cmake/scripts/bootstrap.cmake"],
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA: Doctor",
+      "detail": "Show which tools are found and their versions",
+      "type": "process",
+      "command": "cmake",
+      "args": ["-P", "cmake/scripts/doctor.cmake"],
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA: Configure",
+      "detail": "cmake --preset default",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--preset", "default"],
+      "presentation": { "reveal": "silent" },
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA: Simulate",
+      "detail": "Run every simulation (target sim)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "sim"],
+      "dependsOn": "FPGA: Configure",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "warning",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:warning|Warning|sorry):\\s+(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-verilator",
+          "source": "verilator",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^%(Error|Warning)(?:-[A-Z0-9_]+)?: (.+?):(\\d+):(\\d+):\\s+(.*)$",
+            "severity": 1, "file": 2, "line": 3, "column": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Simulate + waveform",
+      "detail": "Run the default simulation and open its waveform (target wave)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "wave"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "warning",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:warning|Warning|sorry):\\s+(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-verilator",
+          "source": "verilator",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^%(Error|Warning)(?:-[A-Z0-9_]+)?: (.+?):(\\d+):(\\d+):\\s+(.*)$",
+            "severity": 1, "file": 2, "line": 3, "column": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Synthesize",
+      "detail": "Yosys synthesis of every design (target synth)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "synth"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "warning",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:warning|Warning|sorry):\\s+(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Schematic",
+      "detail": "RTL schematic (.dot, .svg if netlistsvg is available) (target schematic)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "schematic"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Bitstream",
+      "detail": "Synthesis, place & route and .bit for every design (target bitstream)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "bitstream"],
+      "dependsOn": "FPGA: Configure",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "warning",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:warning|Warning|sorry):\\s+(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Report",
+      "detail": "Utilization and timing table (target report)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "report"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA: Flash (SRAM)",
+      "detail": "Program the board with openFPGALoader (lost on power-off) (target flash)",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "flash"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA: Build target...",
+      "detail": "Build one generated target, e.g. counter_seg7_mux_wave or basys3_counter_flash_persist",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "${input:fpgaTarget}"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": [
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "error",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:error:\\s+|ERROR:\\s+|(?=syntax error))(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-hdl",
+          "source": "hdl",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "severity": "warning",
+          "pattern": {
+            "regexp": "^(.+?\\.(?:sv|svh|v|vh)):(\\d+):\\s+(?:warning|Warning|sorry):\\s+(.*)$",
+            "file": 1, "line": 2, "message": 3
+          }
+        },
+        {
+          "owner": "fpga-verilator",
+          "source": "verilator",
+          "fileLocation": ["autoDetect", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^%(Error|Warning)(?:-[A-Z0-9_]+)?: (.+?):(\\d+):(\\d+):\\s+(.*)$",
+            "severity": 1, "file": 2, "line": 3, "column": 4, "message": 5
+          }
+        }
+      ]
+    },
+    {
+      "label": "FPGA: Run tests",
+      "detail": "ctest --preset default (quick, sim, synth, bitstream)",
+      "type": "process",
+      "command": "ctest",
+      "args": ["--preset", "default"],
+      "dependsOn": "FPGA: Configure",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "fpgaTarget",
+      "type": "promptString",
+      "description": "Target: <design>_sim | _wave | _synth | _schematic | _pnr | _bitstream | _report | _flash | _flash_persist",
+      "default": "counter_basys3_counter_top_wave"
+    }
+  ]
+}

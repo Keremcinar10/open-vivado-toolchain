@@ -133,7 +133,8 @@ Graphviz Interactive Preview.
 - Compile errors from Icarus, Yosys and Verilator show up in the **Problems** panel.
 - `.fst` / `.vcd` files open in **Surfer** (`workbench.editorAssociations`). The `wave` targets
   open the waveform in VS Code when `code` is on PATH.
-- Schematics: open the generated `.dot` file and run *Graphviz Interactive: Preview*.
+- Schematics: open the generated `.dot` file and run *Graphviz Interactive: Preview Graphviz - Dot (beside)*
+  from the Command Palette.
 - CMake Tools uses the presets but does not configure on open, because the first configure may
   download the toolchain. Run *FPGA: Bootstrap toolchain* or *FPGA: Configure* once.
 

@@ -31,7 +31,7 @@ repository folder in VS Code.
   `FPGA: Report` prints the utilization and Fmax table.
 - [ ] **Schematic:** after `FPGA: Schematic`, open
   `build/examples/basys3_counter/basys3_counter/basys3_counter_schematic.dot` and run
-  *Graphviz Interactive: Preview*. The graph renders.
+  *Graphviz Interactive: Preview Graphviz - Dot (beside)* from the Command Palette. The graph renders.
 - [ ] **Build target prompt:** `FPGA: Build target...` asks for a target name. Entering
   `basys3_counter_lint` builds it.
 - [ ] **Live linting:** set up the linter PATH as described in the README (VS Code section).
@@ -68,4 +68,5 @@ on macOS). The README marks these steps as not yet verified, so record what actu
 
 | Date | Host | Section | Result / notes |
 |---|---|---|---|
+| 2026-11-30 | Windows 11 | VS Code | OK: Configure, Simulate, Simulate + waveform (Surfer opens the .fst, signals shown), Lint errors in Problems (click opens the line), Ctrl+Shift+B bitstream, schematic preview (command name corrected). Only CMake Tools was installed at first; the other four were installed from the Extensions view `@recommended`. The prompt most likely appeared: extensions.json is valid, recommendations are not disabled in user settings, and all five IDs resolved. Not run: compile errors in Problems, Build target prompt, live linting. |
 | | | | |

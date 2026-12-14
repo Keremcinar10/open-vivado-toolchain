@@ -1,4 +1,14 @@
 {"fmax": {"clk": {"achieved": 372.5782470703125, "constraint": 100}, "clk_fast": {"achieved": 180.25, "constraint": 250}, "clk_free": {"achieved": 55.5}},
+ "critical_paths": [
+  {"from": "posedge clk", "to": "posedge clk", "path": [
+   {"type": "clk-to-q", "delay": 0.34999999403953552, "from": {"cell": "cnt_reg[0]", "port": "C"}, "to": {"cell": "cnt_reg[0]", "port": "Q"}},
+   {"type": "routing", "delay": 0.30199998617172241, "net": "cnt[0]", "sources": ["C:/x/rtl/blinky.sv:14.17-14.22"], "from": {"cell": "cnt_reg[0]", "port": "Q"}, "to": {"cell": "lut_7", "port": "A3"}},
+   {"type": "logic", "delay": 0.125, "from": {"cell": "lut_7", "port": "A3"}, "to": {"cell": "lut_7", "port": "O6"}},
+   {"type": "routing", "delay": 1.5e-05, "net": "n_42", "sources": [], "from": {"cell": "lut_7", "port": "O6"}, "to": {"cell": "cnt_reg[1]", "port": "D"}},
+   {"type": "setup", "delay": 1.9, "from": {"cell": "cnt_reg[1]", "port": "D"}, "to": {"cell": "cnt_reg[1]", "port": "D"}}]},
+  {"from": "posedge clk", "to": "posedge clk_fast", "path": [
+   {"type": "clk-to-q", "delay": 0.5, "from": {"cell": "a", "port": "C"}, "to": {"cell": "a", "port": "Q"}},
+   {"type": "routing", "delay": 2, "net": "x|y", "from": {"cell": "a", "port": "Q"}, "to": {"cell": "b", "port": "D"}}]}],
  "utilization": {
   "SLICE_LUTX": {"available": 20800, "used": 2080},
   "SLICE_FFX": {"available": 41600, "used": 27},

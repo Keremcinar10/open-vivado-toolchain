@@ -148,15 +148,23 @@ verilator --lint-only -DSYNTHESIS <FPGA_LINT_ARGS> -I.. -D.. --top-module <top> 
 verilator --lint-only --timing --timescale 1ns/1ps <FPGA_LINT_TB_ARGS> -I.. -D..           --top-module fpga_sim_wrapper <srcs> <tb> <o>/fpga_sim_wrapper.sv                   # simulation
 
 # Synthesis: yosys -q -l <o>/synth.log -s <o>/synth.ys   (script generated with file(CONFIGURE))
-read_verilog -sv -D.. -I.. "<srcs>"; hierarchy -check -top <top>   # -D/-I unquoted: yosys reads a
+read_verilog -sv -D.. -I.. "<srcs>"
+read_verilog -lib [-specify] +/xilinx/cells_sim.v +/xilinx/cells_xtra.v   # primitives (BUFG, PLLE2_*)
+hierarchy -check -top <top>              # -D/-I unquoted: yosys reads a
 #   quoted token as a FILE name, so defines/include dirs must not contain spaces or quotes (FATAL)
 synth_xilinx -flatten -abc9 -arch xc7 -top <top>; tee -q -o <o>/<n>_utilization_synth.txt stat -tech xilinx
 write_json <o>/<n>.json
 # Schematic: proc; opt -fast; clean; write_json <n>_rtl.json; show -format dot -width -prefix <n>_schematic <top>
 #   (runs in <o>: `show -prefix` accepts no quoted paths) [+ dot -Tsvg / netlistsvg if found]
+#   (hierarchy without -check there: instantiated primitives stay boxes)
+
+# Clock domains + CDC (part of <n>_synth; own step, so an XDC edit does not re-synthesize):
+cmake -E env FPGA_CDC_JSON=<o>/<n>.json FPGA_CDC_TOP=<top> FPGA_CDC_XDC=<xdc> FPGA_CDC_OUT=<o>/<n>_cdc.txt \
+      yosys -q -l <o>/cdc.log -c cmake/scripts/cdc_check.tcl   # Yosys built-in Tcl, ~0.5 s
 
 # Place & route (himbaechel CLI). --timing-allow-fail unless STRICT_TIMING (Vivado-like: still
-# writes a bitstream; the report prints FAIL + a warning). Then cmake -P report.cmake.
+# writes a bitstream; the report prints FAIL + a warning). Then cmake -P report.cmake (-DCDC=<n>_cdc.txt:
+# related-clock slack, asynchronous crossings, timing-accuracy note).
 nextpnr-xilinx --device <part> --json <o>/<n>.json -o xdc=<xdc> -o fasm=<o>/<n>.fasm \
                --report <o>/<n>_report.json --freq <MHz> --timing-allow-fail --quiet -l <o>/pnr.log
 
@@ -309,14 +317,16 @@ cmake/
   FPGAToolchainProvision.cmake download/verify/extract helpers (shared with bootstrap)
   FPGATargets.cmake           public API
   boards/basys3.cmake         board definition
-  scripts/                    cmake -P helpers: bootstrap, doctor, report, open_wave, ...
+  scripts/                    cmake -P helpers: bootstrap, doctor, report, open_wave, ...;
+                              cdc_check.tcl runs inside Yosys (its built-in Tcl)
   templates/                  sim wrapper, yosys/nextpnr script templates (configure_file)
 scripts/
   bootstrap.sh / bootstrap.ps1  thin wrappers around cmake/scripts/bootstrap.cmake
 examples/basys3_counter/
   CMakeLists.txt
   rtl/  tb/  constraints/basys3.xdc
-tests/                        CTest: quick (no toolchain) unit tests, smoke e2e, fixtures/
+tests/                        CTest: quick (no toolchain) unit tests, smoke e2e, fixtures/,
+                              multiclock/ (XDC + 2 clocks), cdc/ (every CDC class, cdc.cdc_cases)
 .vscode/                      tasks.json, settings.json, extensions.json
 .github/workflows/ci.yml      matrix: ubuntu-24.04, macos-latest (arm64), windows-latest
 ```
@@ -420,5 +430,28 @@ Also found: on Windows the suite exes (yosys, vvp, ...) need OSS CAD Suite `lib/
 EVERY tool invocation must go through `fpga_env_command()`; `bin/verilator` is a perl script there,
 so the Windows lookup uses `verilator_bin`.
 
+Resolved in 5b2 (2026-12-14, timing research):
+- nextpnr-xilinx's own delay model is coarse. Its `--sdf` output has min = typ = max on every
+  net, the same clock arrival on every FF (no skew), generic LUT/FF delays and placeholder
+  setup/hold (100/200 ps). prjxray-db has per-pip fast/slow min/max delays and cell HOLD values,
+  but they are per tile type, the meaning of the 4 values is undocumented, and openXC7 measured
+  stock delays ~19% optimistic against Vivado (openXC7/nextpnr PR #252, calibration only for
+  XC7VX485T). So **no hold analysis is built**: without Vivado or a board it cannot be validated.
+  The report says "hold not analysed" and that Fmax/slack are an optimistic estimate.
+- What was built instead (no delay data needed): `cdc_check.tcl` finds clock domains, derives
+  related-clock edge relations from PLL/MMCM parameters + the XDC period, and checks FF->FF
+  crossings between unrelated clocks structurally (SYNC/LOGIC/UNSYNC, MULTI). nextpnr times
+  cross-clock paths only as "max delay"; report.cmake compares those with the requirement.
+- It runs in Yosys' built-in Tcl, not `cmake -P`: the netlist JSON is ~15 MB (cell library
+  included) and CMake's `string(JSON)` re-parses the whole text on every GET. Selections work on
+  whole wires, so the script runs `splitnets -ports` first (ASYNC_REG names are read before,
+  because splitnets drops wire attributes). Integer params come back as raw bytes from
+  `rtlil::get_param -string` → read with `-int`.
+- `hierarchy -check` before `synth_xilinx` rejected every instantiated primitive (BUFG, PLLE2_*):
+  synth.ys now reads `cells_sim.v`/`cells_xtra.v` as `-lib` first.
+
 Still open:
 - Flashing a real Basys 3 (no board yet): the Zadig / udev steps in the README are unverified.
+- Hold analysis / calibrated delays: revisit with a Basys 3 (and ideally Vivado for comparison).
+- CDC: BRAM/DSP/SRL/LUTRAM endpoints, PLL input-vs-output phase (reported as not timed),
+  clock muxes (BUFGCTRL: I0 only), fabric-generated clocks (treated as asynchronous).

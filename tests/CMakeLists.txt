@@ -21,6 +21,7 @@ _fpga_quick_test(lint      test_lint.cmake "-DNINJA=${CMAKE_MAKE_PROGRAM}")
 
 add_subdirectory(smoke)
 add_subdirectory(multiclock)
+add_subdirectory(cdc)
 
 # Optional: run testbenches with Verilator too (needs a C++ compiler and make on PATH, which are
 # not part of the zero-setup toolchain; CI turns this on for Linux). Not part of `sim`.

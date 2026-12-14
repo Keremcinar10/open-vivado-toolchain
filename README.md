@@ -109,8 +109,8 @@ Two things differ from a clone:
 |---|---|
 | `<n>_sim` / `<n>_wave` | Run the simulation (Icarus by default) and write `<n>.fst`. `_wave` also opens it. |
 | `<n>_lint` | `verilator --lint-only` (no C++ compiler needed). Warnings fail the build. |
-| `<n>_synth` / `<n>_schematic` | Yosys synthesis / RTL schematic (`.dot`). |
-| `<n>_pnr` / `<n>_report` | nextpnr-xilinx place & route / utilization and Fmax table. |
+| `<n>_synth` / `<n>_schematic` | Yosys synthesis + clock-domain crossing check (`<n>_cdc.txt`) / RTL schematic (`.dot`). |
+| `<n>_pnr` / `<n>_report` | nextpnr-xilinx place & route / `<n>_report.md`: utilization, Fmax, critical paths, cross-clock slack, clock-domain crossings. Timing is an estimate (coarse delay model, no hold analysis). |
 | `<n>_bitstream` | Writes `<n>.bit` and checks it. |
 | `<n>_flash` / `<n>_flash_persist` | Program the board via openFPGALoader: SRAM / SPI flash. |
 

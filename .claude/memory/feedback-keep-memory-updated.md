@@ -20,3 +20,5 @@ Also update [[project-codemap]] for every file added or changed (one line each).
 **Why:** the user said (2026-11-30) they will switch conversations and want Claude to always remember where it left off, what was done before, and what to do next.
 
 **How to apply:** at the start of a conversation about this repo, read the progress file first and continue from its NEXT ACTION without re-researching. Treat updating it as part of the definition of done for every step.
+
+**Push memory too (2026-12-14, S8):** the user said progress updates must be on GitHub so another computer can pick up where we left off. Memory-only mirror commits (no code) may be committed AND pushed without asking; code commits/pushes still need approval ([[feedback-git-workflow]]).

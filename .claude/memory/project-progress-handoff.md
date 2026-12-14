@@ -38,7 +38,8 @@ Read this first. Then use [[project-codemap]] instead of opening files. The appr
 - CI run 49279432838 for 328839a: macOS, Linux, Windows all green.
 - S7 research (no repo change): can we do hold STA ourselves? Findings: managed nextpnr-xilinx (himbaechel chipdb) `--sdf` gives min=typ=max for all 339 interconnects, ALL clock sinks the same 896 ps (no skew model), FF setup/hold are placeholders (100/200 ps), LUT/FF delays are generic constants. prjxray-db artix7 has per-pip 4-value delays (meaning of the 4 values undocumented; ns) + RC (Vivado speed-model units), per-cell SDF min::max + HOLD; values are per tile TYPE. openXC7/nextpnr PR #252 (open): stock prjxray delays ~19% optimistic vs Vivado on XC7A50T (48.5 vs 57.9 MHz); calibration only for XC7VX485T. No Vivado here to validate. → Verdict told to the user: hold STA NOT reliable enough; 5a setup numbers are also a coarse, optimistic estimate (report should say so). Proposed instead 5b2: related-clock cross-domain slack + structural CDC (2-FF sync) check + an accuracy note in report.md. Waiting for the user's choice.
 - 5b2 (S7): user said "build the reliable parts now; board-dependent parts (hold) later when the Basys 3 arrives". Plan `~/.claude/plans/step5b2-cdc-plan.md` (copied to .claude/plans). Built: cdc_check.tcl (Yosys Tcl) + report CDC section + accuracy note + tests/cdc + quick report cases. Found + fixed a real bug: synth.ys `hierarchy -check` rejected instantiated primitives (BUFG/PLLE2) -> read cells_sim/cells_xtra -lib first; schematic.ys hierarchy without -check. Verified: ctest 37/37, counter unchanged (216 LUT, 276.85 MHz), cdc_cases report (clk_50->clk_150 req 6.667, slack 5.358 PASS), checker fails on wrong file. Reviewer FIX NEEDED -> fixed: negedge FD*_1 + FDCPE were invisible (added, n_bad test case), OTHER roots made unique (were SAME), XDC create_clock not understood -> NOTE, pipes escaped in clock columns; its "mask nextpnr name" finding was a false positive (cp_list is already masked; bracket bus-bit test added and passes). ctest 37/37 again. Not run: Linux/macOS (does their yosys have Tcl? CI decides), hardware.
-- **NEXT ACTION:** 5b2 ready, ask commit (`step5b2: ...`) and push; then 5c UART ILA. Hold analysis: revisit when the user has the Basys 3.
+- 5b2 committed as `9359e43` and pushed (user allowed push this once). CI run 49294763214: macOS, Linux, Windows all green -> Yosys Tcl works on all 3 OSes.
+- **NEXT ACTION:** 5c UART ILA (ask before commit AND before push). Hold analysis: revisit when the user has the Basys 3.
 
 ## Step 2 sub-steps (one commit each, message `step2X: ...`)
 - [x] **2a** — `cmake/FPGAToolchainVersions.cmake`, `cmake/FPGAToolchainProvision.cmake`, `cmake/scripts/bootstrap.cmake`, `scripts/bootstrap.{ps1,sh}`.
@@ -77,6 +78,7 @@ Read this first. Then use [[project-codemap]] instead of opening files. The appr
 - Step 4 done (S3): 4a lint `ce588e0`, 4b e2e (no commit), 4c `b3ec19e` + `b3f7ee7`. Flash still open.
 
 ## Session log
+- S8 2026-12-14: pushed the pending memory mirror; started 5c UART ILA.
 - S7 2026-12-14: hold/STA research (not reliable -> not built), 5b2 CDC + related-clock slack.
 - S6 2026-12-14: 5b XDC translation + multiclock design, committed `328839a` + pushed.
 - S5 2026-12-14: Step 5 planned (Vivado gap table); 5a timing report done.

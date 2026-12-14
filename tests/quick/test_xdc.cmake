@@ -3,7 +3,7 @@
 # Each file goes through cmake/scripts/xdc_translate.cmake first: any command nextpnr-xilinx
 # would not apply is a problem (notes are fine). On the translated text: no pin or port assigned
 # twice; every pinned port has an IOSTANDARD and vice versa; ports with Digilent master-XDC names
-# (clk, sw[i], led[i], seg[i], dp, an[i], btnC/U/L/R/D) sit on the master-XDC pin. Also
+# (clk, sw[i], led[i], seg[i], dp, an[i], btnC/U/L/R/D, RsRx/RsTx) sit on the master-XDC pin. Also
 # self-tests the checker on a bad file.
 cmake_minimum_required(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/scripts/xdc_translate.cmake")
@@ -18,7 +18,8 @@ set(_basys3_pins
   led[8]=V13 led[9]=V3 led[10]=W3 led[11]=U3 led[12]=P3 led[13]=N3 led[14]=P1 led[15]=L1
   seg[0]=W7 seg[1]=W6 seg[2]=U8 seg[3]=V8 seg[4]=U5 seg[5]=V5 seg[6]=U7 dp=V7
   an[0]=U2 an[1]=U4 an[2]=V4 an[3]=W4
-  btnC=U18 btnU=T18 btnL=W19 btnR=T17 btnD=U17)
+  btnC=U18 btnU=T18 btnL=W19 btnR=T17 btnD=U17
+  RsRx=B18 RsTx=A18)
 foreach(_entry IN LISTS _basys3_pins)
   string(REGEX MATCH "^(.+)=(.+)$" _m "${_entry}")
   string(MAKE_C_IDENTIFIER "${CMAKE_MATCH_1}" _id)

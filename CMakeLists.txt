@@ -11,6 +11,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(FPGATargets)     # also loads toolchain-fpga (no-op if it was the CMAKE_TOOLCHAIN_FILE)
 enable_testing()
 
+add_subdirectory(ip)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
   add_subdirectory(examples)
 endif()

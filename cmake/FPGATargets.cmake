@@ -8,11 +8,11 @@
 #       [LINK ...] [PART] [FREQ_MHZ] [DEFINES] [INCLUDE_DIRS] [YOSYS_ARGS] [NEXTPNR_ARGS]
 #       [STRICT_TIMING] [NO_TEST] [NO_AGGREGATE] [NO_LINT])
 #     -> <name>_synth _schematic _pnr _bitstream _report _flash _flash_persist _lint; CTest synth./bitstream./lint.
+#   add_fpga_ila_wave(<name> [DUMP <f>] [SIGNALS n:w..] [SAMPLE_NS ns]) -> <name>_ila_wave (ILA dump->VCD)
 # Aggregates: sim lint synth schematic pnr bitstream report; wave/flash = FPGA_DEFAULT_{WAVE,FLASH}_TARGET.
 # Lint = Verilator --lint-only (FPGA_LINT_ARGS / FPGA_LINT_TB_ARGS). Outputs in ${CMAKE_CURRENT_BINARY_DIR}/<name>/.
 # XDC: translated at configure time by scripts/xdc_translate.cmake (FPGA_XDC_STRICT=ON: ignored = error).
-# _synth also writes <name>_cdc.txt (scripts/cdc_check.tcl: clock domains, crossings) for the report.
-# All tools run via fpga_env_command(). Full option/behaviour reference: docs/architecture.md §3-§4.
+# _synth also writes <name>_cdc.txt (scripts/cdc_check.tcl); tools run via fpga_env_command(). Ref: docs/architecture.md §3-§4.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/toolchain-fpga.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/scripts/xdc_translate.cmake")
@@ -384,6 +384,40 @@ function(add_verilog_simulation name)
     set_tests_properties(sim.${name} PROPERTIES LABELS sim RESOURCE_LOCK fpga_build_tree
       TIMEOUT ${A_TIMEOUT})
   endif()
+endfunction()
+
+# ---------------------------------------------------------------- ILA dump viewer (step 5c)
+# add_fpga_ila_wave(<name> [DUMP <file>] [SIGNALS name:width ...] [SAMPLE_NS <ns>])
+# -> <name>_ila_wave: converts an ila_core dump (ip/ila) to <out>/<name>_ila.vcd with
+# scripts/ila_to_vcd.cmake and opens it like <sim>_wave. DUMP (default <out>/<name>_ila_dump.bin)
+# is the serial capture of the reply to 'D'; it is read when the target runs, not at configure.
+function(add_fpga_ila_wave name)
+  cmake_parse_arguments(PARSE_ARGV 1 A "" "DUMP;SAMPLE_NS" "SIGNALS")
+  if(A_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "add_fpga_ila_wave(${name}): unknown arguments: ${A_UNPARSED_ARGUMENTS}")
+  endif()
+  set(out "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+  if(A_DUMP)
+    _fpga_abs(dump "${A_DUMP}")
+  else()
+    set(dump "${out}/${name}_ila_dump.bin")
+  endif()
+  set(args -DIN=${dump} -DOUT=${out}/${name}_ila.vcd)
+  if(A_SIGNALS)
+    string(REPLACE ";" "," sig "${A_SIGNALS}")
+    list(APPEND args -DSIGNALS=${sig})
+  endif()
+  if(A_SAMPLE_NS)
+    list(APPEND args -DSAMPLE_NS=${A_SAMPLE_NS})
+  endif()
+  _fpga_wave_viewer(vkind vexe)
+  file(MAKE_DIRECTORY "${out}")
+  add_custom_target(${name}_ila_wave
+    COMMAND "${CMAKE_COMMAND}" ${args} -DOPEN_WAVE=${vkind} -DVIEWER=${vexe}
+            -P "${_FPGA_CMAKE_DIR}/scripts/ila_to_vcd.cmake"
+    WORKING_DIRECTORY "${out}" USES_TERMINAL VERBATIM
+    COMMENT "[ila] Converting ${dump} and opening the waveform (${vkind})")
+  set_target_properties(${name}_ila_wave PROPERTIES FPGA_KIND ILA FPGA_ILA_DUMP "${dump}")
 endfunction()
 
 # ---------------------------------------------------------------- bitstream flow (step 2d)

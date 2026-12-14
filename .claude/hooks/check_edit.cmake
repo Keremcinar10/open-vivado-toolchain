@@ -28,8 +28,14 @@ elseif(ext STREQUAL ".sv" OR ext STREQUAL ".v")
     return()
   endif()
   get_filename_component(dir "${FILE}" DIRECTORY)
+  # Library dirs: the file's own rtl/ plus every rtl/ under ip/ and examples/ (designs reuse them).
+  set(libs -y "${dir}" -y "${dir}/../rtl")
+  file(GLOB rtl_dirs LIST_DIRECTORIES true "${root}/ip/*/rtl" "${root}/examples/*/rtl")
+  foreach(d IN LISTS rtl_dirs)
+    list(APPEND libs -y "${d}")
+  endforeach()
   execute_process(
-    COMMAND "${IVL}" -g2012 -t null -Y .sv -Y .v -y "${dir}" -y "${dir}/../rtl" "${FILE}"
+    COMMAND "${IVL}" -g2012 -t null -Y .sv -Y .v ${libs} "${FILE}"
     RESULT_VARIABLE rc OUTPUT_VARIABLE o ERROR_VARIABLE o)
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "${o}")

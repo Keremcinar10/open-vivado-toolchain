@@ -7,3 +7,4 @@
 - [Toolchain sources](reference-toolchain-sources.md) — pinned OSS CAD Suite / openXC7 / Ninja tags, URLs, SHA256
 - [User language & pacing](user-language-and-pacing.md) — Turkish replies, English code; numbered steps
 - [Plan first](feedback-plan-first.md) — every step needs an approved plan file (~/.claude/plans/) before code
+- [Learning guide](project-learning-guide.md) — personal Turkish CMake guide on Desktop (never commit) + VS Code demo script

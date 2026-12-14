@@ -70,6 +70,7 @@ Read this first. Then use [[project-codemap]] instead of opening files. The appr
 - Step 4 done (S3): 4a lint `ce588e0`, 4b e2e (no commit), 4c `b3ec19e` + `b3f7ee7`. Flash still open.
 
 ## Session log
+- S4 2026-12-14: no repo changes. Built a personal Turkish CMake learning guide (121-page PDF + HTML on the Desktop: CMake-Rehberi-open-vivado-toolchain.pdf/.html; NOT committed, per the user). Built in scratchpad with Edge headless + Mermaid/Paged.js/hljs (no Node/Python). Gave the user a step-by-step VS Code demo script for their instructor; the `demo_bug` lint edit in basys3_counter_top.sv was not run in-repo.
 - S3 2026-11-30: Step 4 planned (plan file in ~/.claude/plans/) and done: 4a lint (separate TB waivers chosen by the user), 4b fresh-clone e2e with a full download (OK), 4c manual checklists + the user's VS Code run (all tried items OK). CI green for ce588e0 and for the final Step 4 commit 42cd16e (run 46431749876, all 3 OSes).
 - S2 2026-11-30: started Step 3 without plan mode; 3a examples/basys3_counter + quick.xdc done. 3b .vscode done (`8a9492a`). The user paused before 3c. Then the plan (~/.claude/plans/step3-plan.md) was written; 3c CI (`f626521`, `1134383`: all 3 OSes green) and 3d docs (`29b55f5`) done. The user stopped after the 3d push. CI for `29b55f5` checked: green on all 3 OSes. The user will plan Step 4 in a new conversation.
 - S1 2026-11-30:

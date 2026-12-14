@@ -19,8 +19,11 @@ endmacro()
 
 # --- report.cmake
 file(WRITE "${WORK}/stat.txt" "   27   FDRE\n    7   CARRY4\n")
+# Constraint log as xdc_translate.cmake writes it; the path holds a space (out-of-tree XDC).
+file(WRITE "${WORK}/c.log" "IGNORED C:/my xdc/c.xdc:3: set_input_delay 2 [get_ports a] -- timing constraint not applied\nNOTE c.xdc:5: set_property CFGBVS VCCO [current_design] -- Vivado DRC setting only\n")
 execute_process(COMMAND "${CMAKE_COMMAND}" -DREPORT=${root}/tests/fixtures/report_two_clocks.json
     -DSTAT=${WORK}/stat.txt -DOUT=${WORK}/r.md -DNAME=fx -DPART=xc7a35tcpg236-1
+    -DCONSTRAINTS_LOG=${WORK}/c.log
     -P "${root}/cmake/scripts/report.cmake"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE out)
 expect_match("report rc" "${rc}" "^0$")
@@ -38,6 +41,9 @@ expect_match("timing warning" "${out}" "NOT met")
 file(READ "${WORK}/r.md" md)
 expect_match("md table" "${md}" "[|] LUT [|] 2080 [|] 20800 [|] 10[.]0 [|]")
 expect_match("md yosys cells" "${md}" "27   FDRE")
+expect_match("md constraints ignored" "${md}" "1 command[(]s[)] NOT applied[^\n]*\n\n- `C:/my xdc/c[.]xdc:3` `set_input_delay")
+expect_match("md constraints note" "${md}" "- `c[.]xdc:5` `set_property CFGBVS VCCO [[]current_design[]]`: Vivado DRC")
+expect_match("constraints console" "${out}" "constraints: 1 XDC command[(]s[)] not applied, 1 note[(]s[)]")
 # Slack, critical paths (exponent delay = 0 ps, pipes escaped, source file name only), hold note.
 expect_match("slack PASS" "${md}" "[|] clk [|] 10[.]000 [|] 2[.]684 [|] 7[.]316 [|]")
 expect_match("slack FAIL" "${md}" "[|] clk_fast [|] 4[.]000 [|] 5[.]547 [|] -1[.]547 [|]")

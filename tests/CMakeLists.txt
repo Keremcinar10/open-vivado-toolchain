@@ -14,11 +14,13 @@ _fpga_quick_test(toolchain test_toolchain.cmake "-DNINJA=${CMAKE_MAKE_PROGRAM}")
 _fpga_quick_test(run_sim   test_run_sim.cmake)
 _fpga_quick_test(report    test_report_bit.cmake)
 _fpga_quick_test(xdc       test_xdc.cmake)
+_fpga_quick_test(xdc_translate test_xdc_translate.cmake)
 _fpga_quick_test(vscode    test_vscode.cmake)
 _fpga_quick_test(ci        test_ci.cmake)
 _fpga_quick_test(lint      test_lint.cmake "-DNINJA=${CMAKE_MAKE_PROGRAM}")
 
 add_subdirectory(smoke)
+add_subdirectory(multiclock)
 
 # Optional: run testbenches with Verilator too (needs a C++ compiler and make on PATH, which are
 # not part of the zero-setup toolchain; CI turns this on for Linux). Not part of `sim`.

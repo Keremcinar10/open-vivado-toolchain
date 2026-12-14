@@ -1,10 +1,11 @@
 # report.cmake - Vivado-style utilization + timing summary from nextpnr's --report JSON.
 # Usage: cmake -DREPORT=<report.json> [-DSTAT=<yosys stat.txt>] [-DOUT=<report.md>]
-#              [-DNAME=<design>] [-DPART=<part>] -P report.cmake
+#              [-DNAME=<design>] [-DPART=<part>] [-DCONSTRAINTS_LOG=<xdc_translate log>] -P report.cmake
 # Prints a table (resource, used, available, %) and Fmax per clock (PASS/FAIL vs. constraint);
 # writes the same as Markdown to OUT. Also: per-clock setup slack, the critical path of every
 # clock pair (logic/routing split, segments with source lines) and an explicit "hold not
-# analysed" note. Yosys cell counts from STAT are appended if given.
+# analysed" note. Yosys cell counts from STAT and an XDC section (commands not applied, notes)
+# from CONSTRAINTS_LOG are appended if given.
 cmake_minimum_required(VERSION 3.25)
 if(NOT REPORT OR NOT EXISTS "${REPORT}")
   message(FATAL_ERROR "[report] nextpnr report not found: '${REPORT}' (run the _pnr target first)")
@@ -219,6 +220,56 @@ if(NOT e AND npath GREATER 0)
                      "| Type | Delay ns | Cell.port | Net | Source |\n|---|---:|---|---|---|\n${rows_md}")
     list(APPEND tlines "  path ${pf} -> ${pt}: ${tot_s} ns (logic ${log_s}, routing ${rout_s})")
   endforeach()
+endif()
+
+# Constraints that nextpnr-xilinx did not apply / notes, from xdc_translate.cmake's log. Lines are
+# masked while they live in a list ('[', ']' and ';' would split or nest list elements).
+if(CONSTRAINTS_LOG AND EXISTS "${CONSTRAINTS_LOG}")
+  string(ASCII 1 lb)
+  string(ASCII 2 rb)
+  string(ASCII 3 sc)
+  file(READ "${CONSTRAINTS_LOG}" clog)
+  string(REPLACE "[" "${lb}" clog "${clog}")
+  string(REPLACE "]" "${rb}" clog "${clog}")
+  string(REPLACE ";" "${sc}" clog "${clog}")
+  string(REPLACE "\n" ";" clog "${clog}")
+  set(ign_md "")
+  set(note_md "")
+  set(n_ign 0)
+  set(n_note 0)
+  foreach(l IN LISTS clog)
+    if(NOT l MATCHES "^(IGNORED|NOTE) (.+:[0-9]+): (.*) -- (.*)$")   # path may hold spaces
+      continue()
+    endif()
+    set(item "- `${CMAKE_MATCH_2}` `${CMAKE_MATCH_3}`: ${CMAKE_MATCH_4}\n")
+    if(CMAKE_MATCH_1 STREQUAL "IGNORED")
+      string(APPEND ign_md "${item}")
+      math(EXPR n_ign "${n_ign}+1")
+    else()
+      string(APPEND note_md "${item}")
+      math(EXPR n_note "${n_note}+1")
+    endif()
+  endforeach()
+  foreach(v ign_md note_md)
+    string(REPLACE "${lb}" "[" ${v} "${${v}}")
+    string(REPLACE "${rb}" "]" ${v} "${${v}}")
+    string(REPLACE "${sc}" ";" ${v} "${${v}}")
+  endforeach()
+  string(APPEND md "\n## Constraints (XDC)\n\n")
+  if(n_ign EQUAL 0)
+    string(APPEND md "All XDC commands were applied")
+    if(n_note GREATER 0)
+      string(APPEND md " or have no effect (notes below)")
+    endif()
+    string(APPEND md ".\n")
+  else()
+    string(APPEND md "**${n_ign} command(s) NOT applied by nextpnr-xilinx** (set FPGA_XDC_STRICT=ON "
+                     "to make this a configure error):\n\n${ign_md}")
+  endif()
+  if(n_note GREATER 0)
+    string(APPEND md "\nNotes (accepted, no effect on the result):\n\n${note_md}")
+  endif()
+  list(APPEND tlines "  constraints: ${n_ign} XDC command(s) not applied, ${n_note} note(s)")
 endif()
 
 if(STAT AND EXISTS "${STAT}")

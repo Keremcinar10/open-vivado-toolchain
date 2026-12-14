@@ -1,10 +1,12 @@
 # test_xdc.cmake - quick test (no toolchain): lint every Basys 3 XDC in examples/ and tests/.
 # Usage: cmake -DWORK=<scratch dir> -P tests/quick/test_xdc.cmake      (exit 0 = pass)
-# Checks per file: only commands nextpnr-xilinx understands (PACKAGE_PIN, IOSTANDARD,
-# create_clock without -name); no pin or port assigned twice; every pinned port has an
-# IOSTANDARD and vice versa; ports with Digilent master-XDC names (clk, sw[i], led[i], seg[i],
-# dp, an[i], btnC/U/L/R/D) sit on the master-XDC pin. Also self-tests the checker on a bad file.
+# Each file goes through cmake/scripts/xdc_translate.cmake first: any command nextpnr-xilinx
+# would not apply is a problem (notes are fine). On the translated text: no pin or port assigned
+# twice; every pinned port has an IOSTANDARD and vice versa; ports with Digilent master-XDC names
+# (clk, sw[i], led[i], seg[i], dp, an[i], btnC/U/L/R/D) sit on the master-XDC pin. Also
+# self-tests the checker on a bad file.
 cmake_minimum_required(VERSION 3.25)
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/scripts/xdc_translate.cmake")
 set(fails 0)
 
 # Basys 3 rev B pinout, from Digilent's Basys-3-Master.xdc (github.com/Digilent/digilent-xdc).
@@ -30,12 +32,19 @@ function(_xdc_lint file out)
   set(stdports "")
   set(pins "")
   set(port_re "{?([A-Za-z_][A-Za-z0-9_]*(\\[[0-9]+\\])?)}?")
+  # Translate first; every command nextpnr-xilinx would not apply counts as a problem.
+  fpga_xdc_translate(OUTPUT "${WORK}/lint.xdc" LOG "${WORK}/lint.log" INPUTS "${file}"
+                     CONTEXT "test_xdc" IGNORED_VAR n_ign)
+  if(n_ign GREATER 0)
+    message(STATUS "  ${file}: ${n_ign} command(s) not applied by nextpnr-xilinx (see warning)")
+    math(EXPR errs "${errs}+${n_ign}")
+  endif()
   # Split into lines without CMake list pitfalls: ';' and '[' / ']' are masked with control
   # characters while the text is a list, and restored line by line.
   string(ASCII 1 lb)
   string(ASCII 2 rb)
   string(ASCII 3 sc)
-  file(READ "${file}" text)
+  file(READ "${WORK}/lint.xdc" text)
   string(REPLACE "[" "${lb}" text "${text}")
   string(REPLACE "]" "${rb}" text "${text}")
   string(REPLACE ";" "${sc}" text "${text}")
@@ -49,7 +58,9 @@ function(_xdc_lint file out)
     if(line STREQUAL "" OR line MATCHES "^#")
       continue()
     endif()
-    if(line MATCHES "^set_property[ \t]+(PACKAGE_PIN|IOSTANDARD)[ \t]+([A-Za-z0-9_]+)[ \t]+\\[get_ports[ \t]+${port_re}\\]$")
+    if(line MATCHES "^set_property[ \t]+(DRIVE|SLEW|PULLTYPE)[ \t]")
+      # applied as-is, nothing to cross-check
+    elseif(line MATCHES "^set_property[ \t]+(PACKAGE_PIN|IOSTANDARD)[ \t]+([A-Za-z0-9_]+)[ \t]+\\[get_ports[ \t]+${port_re}\\]$")
       set(prop "${CMAKE_MATCH_1}")
       set(value "${CMAKE_MATCH_2}")
       set(port "${CMAKE_MATCH_3}")
@@ -73,10 +84,6 @@ function(_xdc_lint file out)
         list(APPEND stdports "${port}")
       endif()
     elseif(line MATCHES "^create_clock[ \t]")
-      if(line MATCHES "[ \t]-name[ \t]")
-        message(STATUS "  ${file}: create_clock -name is ignored by nextpnr-xilinx: ${line}")
-        math(EXPR errs "${errs}+1")
-      endif()
     else()
       message(STATUS "  ${file}: unsupported command: ${line}")
       math(EXPR errs "${errs}+1")
@@ -108,14 +115,16 @@ set_property PACKAGE_PIN W5 [get_ports clk]
 set_property IOSTANDARD LVCMOS33 [get_ports clk]
 create_clock -add -name sys_clk_pin -period 10.00 [get_ports clk]
 # A comment; with a semicolon and an unbalanced [ bracket
-set_property PACKAGE_PIN V16 [get_ports {sw[0]}]
+set_property -dict { PACKAGE_PIN V16 IOSTANDARD LVCMOS33 } [get_ports {sw[0]}]
 set_property PACKAGE_PIN V16 [get_ports {sw[1]}]
-set_property IOSTANDARD LVCMOS33 [get_ports {sw[0]}]
 set_property IOSTANDARD LVCMOS33 [get_ports {led[0]}]
 set_property CFGBVS VCCO [current_design]
+set_input_delay -clock [get_clocks sys_clk_pin] 2.0 [get_ports {sw[0]}]
+set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
 ]=])
 _xdc_lint("${WORK}/bad_xdc.txt" bad_errs)
-# master pin (sw[0]), duplicate pin, -name, CFGBVS, sw[1] no IOSTANDARD, led[0] no pin
+# master pin (sw[0]), duplicate pin, sw[1] no IOSTANDARD, led[0] no pin, set_input_delay and
+# BITSTREAM.* not applied. -name, the -dict form and CFGBVS (a note) are fine.
 if(NOT bad_errs EQUAL 6)
   message(SEND_ERROR "FAIL self-test: bad_xdc.txt gave ${bad_errs} problem(s), want 6")
   math(EXPR fails "${fails}+1")

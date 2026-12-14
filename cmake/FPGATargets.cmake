@@ -10,9 +10,11 @@
 #     -> <name>_synth _schematic _pnr _bitstream _report _flash _flash_persist _lint; CTest synth./bitstream./lint.
 # Aggregates: sim lint synth schematic pnr bitstream report; wave/flash = FPGA_DEFAULT_{WAVE,FLASH}_TARGET.
 # Lint = Verilator --lint-only (FPGA_LINT_ARGS / FPGA_LINT_TB_ARGS). Outputs in ${CMAKE_CURRENT_BINARY_DIR}/<name>/.
+# XDC: translated at configure time by scripts/xdc_translate.cmake (FPGA_XDC_STRICT=ON: ignored = error).
 # All tools run via fpga_env_command(). Full option/behaviour reference: docs/architecture.md §3-§4.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/toolchain-fpga.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/scripts/xdc_translate.cmake")
 set(_FPGA_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 enable_testing()
 
@@ -23,6 +25,7 @@ set_property(CACHE FPGA_WAVE_FORMAT PROPERTY STRINGS FST VCD)
 set(FPGA_WAVE_VIEWER "AUTO" CACHE STRING "Waveform viewer: AUTO, VSCODE, SURFER, GTKWAVE or NONE")
 set_property(CACHE FPGA_WAVE_VIEWER PROPERTY STRINGS AUTO VSCODE SURFER GTKWAVE NONE)
 option(FPGA_AGGREGATE_TARGETS "Create aggregate targets (sim, wave, synth, ...)" ON)
+option(FPGA_XDC_STRICT "Fail configure on XDC commands that nextpnr-xilinx does not apply" OFF)
 set(FPGA_DEFAULT_WAVE_TARGET "" CACHE STRING "Simulation opened by the 'wave' target (default: first)")
 set(FPGA_DEFAULT_FLASH_TARGET "" CACHE STRING "Bitstream programmed by 'flash' (default: first)")
 set(FPGA_LINT_ARGS "-Wall" CACHE STRING
@@ -516,27 +519,19 @@ show -format dot -width -prefix ${name}_schematic ${A_TOP_MODULE}
     COMMENT "[schematic] ${name}: ${dot}" VERBATIM)
   add_custom_target(${name}_schematic DEPENDS ${schem_outs})
 
-  # --- constraints: nextpnr takes one XDC; merge several at configure time ------
-  list(LENGTH xdcs nx)
-  if(nx EQUAL 1)
-    set(xdc "${xdcs}")
-  else()
-    set(merged "")
-    foreach(x IN LISTS xdcs)
-      file(READ "${x}" c)
-      string(APPEND merged "# --- ${x}\n${c}\n")
-    endforeach()
-    set(xdc "${out}/${name}_merged.xdc")
-    # file(WRITE), not CONFIGURE (no ${}/@@ substitution); rewrite only on change (no rebuilds).
-    set(old "")
-    if(EXISTS "${xdc}")
-      file(READ "${xdc}" old)
-    endif()
-    if(NOT old STREQUAL merged)
-      file(WRITE "${xdc}" "${merged}")
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${xdcs})
+  # --- constraints: translate + merge the XDC files at configure time -----------
+  # nextpnr takes one XDC and silently or loudly drops much of Vivado's XDC; the translator
+  # keeps what it applies and lists the rest (warning here, section in the report). Its
+  # outputs are rewritten only on change, so an unchanged design is not re-placed.
+  set(xdc "${out}/${name}_constraints.xdc")
+  set(xdc_log "${out}/${name}_constraints.log")
+  set(strict "")
+  if(FPGA_XDC_STRICT)
+    set(strict STRICT)
   endif()
+  fpga_xdc_translate(OUTPUT "${xdc}" LOG "${xdc_log}" INPUTS ${xdcs} ${strict}
+                     CONTEXT "add_fpga_bitstream(${name})")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${xdcs})
 
   # --- place & route, bitstream, report, flash ---------------------------------
   set(fasm "${out}/${name}.fasm")
@@ -544,7 +539,7 @@ show -format dot -width -prefix ${name}_schematic ${A_TOP_MODULE}
   set(md "${out}/${name}_report.md")
   set(bit "${out}/${name}.bit")
   set(report_cmd "${CMAKE_COMMAND}" -DREPORT=${rpt} -DSTAT=${stat} -DOUT=${md} -DNAME=${name}
-      -DPART=${part} -P "${_FPGA_CMAKE_DIR}/scripts/report.cmake")
+      -DPART=${part} -DCONSTRAINTS_LOG=${xdc_log} -P "${_FPGA_CMAKE_DIR}/scripts/report.cmake")
   if(FPGA_BITSTREAM_SUPPORTED)
     fpga_require_tools(NEXTPNR_XILINX FASM2FRAMES XC7FRAMES2BIT)
     _fpga_check_nextpnr_cli()
@@ -571,14 +566,17 @@ show -format dot -width -prefix ${name}_schematic ${A_TOP_MODULE}
       set(timing_flag "")
     endif()
     set(db "${FPGA_PRJXRAY_DB_DIR}/${FPGA_BOARD_FAMILY}")
-    add_custom_command(OUTPUT "${fasm}" "${rpt}" BYPRODUCTS "${md}" "${out}/pnr.log"
+    add_custom_command(OUTPUT "${fasm}" "${rpt}" BYPRODUCTS "${out}/pnr.log"
       COMMAND ${env} "${FPGA_NEXTPNR_XILINX_EXECUTABLE}" --device ${part} --json "${json}"
               -o "xdc=${xdc}" -o "fasm=${fasm}" --report "${rpt}" --freq ${freq}
               ${timing_flag} --quiet -l "${out}/pnr.log" ${A_NEXTPNR_ARGS}
-      COMMAND ${report_cmd}
       DEPENDS "${json}" "${xdc}"
       COMMENT "[pnr] ${name}: nextpnr-xilinx ${part} @ ${freq} MHz (log: ${out}/pnr.log)" VERBATIM)
-    add_custom_target(${name}_pnr DEPENDS "${fasm}" "${rpt}")
+    # The report is its own step: it also refreshes when only the constraint notes change.
+    add_custom_command(OUTPUT "${md}" COMMAND ${report_cmd}
+      DEPENDS "${rpt}" "${xdc_log}" "${_FPGA_CMAKE_DIR}/scripts/report.cmake"
+      COMMENT "[report] ${name}: ${md}" VERBATIM)
+    add_custom_target(${name}_pnr DEPENDS "${fasm}" "${rpt}" "${md}")
     add_dependencies(${name}_pnr ${name}_synth)
 
     add_custom_command(OUTPUT "${bit}" BYPRODUCTS "${out}/${name}.frames"
